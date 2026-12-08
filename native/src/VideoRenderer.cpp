@@ -1,10 +1,15 @@
 #include "VideoRenderer.h"
 #include <shlwapi.h>
+#include <propsys.h>
+#include <propkey.h>
 #include <sstream>
 #include <cmath>
+#include <vector>
+#include <string>
 
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "gdiplus.lib")
+#pragma comment(lib, "propsys.lib")
 
 bool VideoRenderer::IsSupportedExtension(const std::wstring& ext) {
     std::wstring lowerExt = ext;
@@ -55,13 +60,211 @@ std::wstring VideoRenderer::GetFFmpegPath() {
         return modulePath;
     }
 
-    // 4. Fall back to search in PATH
+    // 5. Fall back to search in PATH
     wchar_t pathBuf[MAX_PATH] = {0};
     if (SearchPathW(nullptr, L"ffmpeg.exe", nullptr, MAX_PATH, pathBuf, nullptr) > 0) {
         return pathBuf;
     }
 
     return L"ffmpeg.exe";
+}
+
+std::wstring VideoRenderer::GetFFprobePath(const std::wstring& ffmpegPath) {
+    // 1. Check next to ffmpegPath
+    if (!ffmpegPath.empty() && PathFileExistsW(ffmpegPath.c_str())) {
+        wchar_t dir[MAX_PATH] = {0};
+        wcscpy_s(dir, ffmpegPath.c_str());
+        PathRemoveFileSpecW(dir);
+        PathAppendW(dir, L"ffprobe.exe");
+        if (PathFileExistsW(dir)) return dir;
+    }
+
+    // 2. Check registry override
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\ThumbForge", 0, KEY_READ, &hKey) == ERROR_SUCCESS ||
+        RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\PreviewIcon", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        wchar_t buf[MAX_PATH] = {0};
+        DWORD bufSize = sizeof(buf);
+        if (RegQueryValueExW(hKey, L"FFprobePath", nullptr, nullptr, (LPBYTE)buf, &bufSize) == ERROR_SUCCESS) {
+            RegCloseKey(hKey);
+            if (PathFileExistsW(buf)) return buf;
+        }
+        RegCloseKey(hKey);
+    }
+
+    // 3. Check alongside module directory
+    extern HMODULE g_hModule;
+    if (g_hModule) {
+        wchar_t dllDir[MAX_PATH] = {0};
+        if (GetModuleFileNameW(g_hModule, dllDir, MAX_PATH) > 0) {
+            PathRemoveFileSpecW(dllDir);
+            PathAppendW(dllDir, L"ffprobe.exe");
+            if (PathFileExistsW(dllDir)) return dllDir;
+        }
+    }
+
+    // 4. Check standard system location
+    const wchar_t* standardPath = L"C:\\ffmpeg\\bin\\ffprobe.exe";
+    if (PathFileExistsW(standardPath)) {
+        return standardPath;
+    }
+
+    // 5. Check alongside calling process executable
+    wchar_t modulePath[MAX_PATH] = {0};
+    GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
+    PathRemoveFileSpecW(modulePath);
+    PathAppendW(modulePath, L"ffprobe.exe");
+    if (PathFileExistsW(modulePath)) {
+        return modulePath;
+    }
+
+    // 6. Search in PATH
+    wchar_t pathBuf[MAX_PATH] = {0};
+    if (SearchPathW(nullptr, L"ffprobe.exe", nullptr, MAX_PATH, pathBuf, nullptr) > 0) {
+        return pathBuf;
+    }
+
+    return L"";
+}
+
+bool VideoRenderer::RunProcessAndReadOutput(const std::wstring& cmdLine, bool captureStderr, std::string& outText, DWORD timeoutMs) {
+    HANDLE hReadPipe = nullptr;
+    HANDLE hWritePipe = nullptr;
+
+    SECURITY_ATTRIBUTES sa;
+    sa.nLength = sizeof(SECURITY_ATTRIBUTES);
+    sa.bInheritHandle = TRUE;
+    sa.lpSecurityDescriptor = nullptr;
+
+    if (!CreatePipe(&hReadPipe, &hWritePipe, &sa, 0)) {
+        return false;
+    }
+    SetHandleInformation(hReadPipe, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW si = {0};
+    si.cb = sizeof(STARTUPINFOW);
+    si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
+    si.wShowWindow = SW_HIDE;
+    if (captureStderr) {
+        si.hStdOutput = hWritePipe;
+        si.hStdError = hWritePipe;
+    } else {
+        si.hStdOutput = hWritePipe;
+        si.hStdError = nullptr;
+    }
+    si.hStdInput = nullptr;
+
+    PROCESS_INFORMATION pi = {0};
+    std::vector<wchar_t> cmdBuf(cmdLine.begin(), cmdLine.end());
+    cmdBuf.push_back(L'\0');
+
+    BOOL created = CreateProcessW(
+        nullptr,
+        cmdBuf.data(),
+        nullptr,
+        nullptr,
+        TRUE,
+        CREATE_NO_WINDOW,
+        nullptr,
+        nullptr,
+        &si,
+        &pi
+    );
+
+    CloseHandle(hWritePipe);
+
+    if (!created) {
+        CloseHandle(hReadPipe);
+        return false;
+    }
+
+    char buffer[4096];
+    DWORD bytesRead = 0;
+    outText.clear();
+
+    while (ReadFile(hReadPipe, buffer, sizeof(buffer) - 1, &bytesRead, nullptr) && bytesRead > 0) {
+        buffer[bytesRead] = '\0';
+        outText.append(buffer, bytesRead);
+    }
+
+    CloseHandle(hReadPipe);
+
+    WaitForSingleObject(pi.hProcess, timeoutMs);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+
+    return !outText.empty();
+}
+
+double VideoRenderer::GetVideoDuration(const std::wstring& filePath, const std::wstring& ffmpegPath) {
+    if (filePath.empty() || !PathFileExistsW(filePath.c_str())) {
+        return 0.0;
+    }
+
+    // 1. Windows Shell Property System (fastest, in-process, ~0ms)
+    IPropertyStore* pStore = nullptr;
+    HRESULT hr = SHGetPropertyStoreFromParsingName(
+        filePath.c_str(),
+        nullptr,
+        GPS_DEFAULT,
+        IID_PPV_ARGS(&pStore)
+    );
+    if (SUCCEEDED(hr) && pStore) {
+        PROPVARIANT propvar;
+        PropVariantInit(&propvar);
+        hr = pStore->GetValue(PKEY_Media_Duration, &propvar);
+        if (SUCCEEDED(hr)) {
+            // PKEY_Media_Duration is in 100-nanosecond units (10,000,000 units = 1 second)
+            if (propvar.vt == VT_UI8 && propvar.uhVal.QuadPart > 0) {
+                double durationSec = (double)propvar.uhVal.QuadPart / 10000000.0;
+                PropVariantClear(&propvar);
+                pStore->Release();
+                if (durationSec > 0.05) {
+                    return durationSec;
+                }
+            } else {
+                PropVariantClear(&propvar);
+            }
+        }
+        pStore->Release();
+    }
+
+    // 2. ffprobe (direct duration probe)
+    std::wstring ffprobePath = GetFFprobePath(ffmpegPath);
+    if (!ffprobePath.empty() && (PathFileExistsW(ffprobePath.c_str()) || ffprobePath == L"ffprobe.exe")) {
+        std::wstring probeCmd = L"\"" + ffprobePath + L"\" -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 \"" + filePath + L"\"";
+        std::string probeOutput;
+        if (RunProcessAndReadOutput(probeCmd, false, probeOutput, 3000) && !probeOutput.empty()) {
+            try {
+                double probeSec = std::stod(probeOutput);
+                if (probeSec > 0.05) {
+                    return probeSec;
+                }
+            } catch (...) {}
+        }
+    }
+
+    // 3. ffmpeg -i info inspection (parses "Duration: HH:MM:SS.ff")
+    if (!ffmpegPath.empty()) {
+        std::wstring ffmpegCmd = L"\"" + ffmpegPath + L"\" -i \"" + filePath + L"\"";
+        std::string ffmpegOutput;
+        if (RunProcessAndReadOutput(ffmpegCmd, true, ffmpegOutput, 4000) && !ffmpegOutput.empty()) {
+            size_t pos = ffmpegOutput.find("Duration: ");
+            if (pos != std::string::npos) {
+                pos += 10;
+                int h = 0, m = 0;
+                double s = 0.0;
+                if (sscanf_s(ffmpegOutput.c_str() + pos, "%d:%d:%lf", &h, &m, &s) == 3) {
+                    double totalSec = (double)h * 3600.0 + (double)m * 60.0 + s;
+                    if (totalSec > 0.05) {
+                        return totalSec;
+                    }
+                }
+            }
+        }
+    }
+
+    return 0.0;
 }
 
 bool VideoRenderer::ExtractFrameBmp(const std::wstring& ffmpegPath, const std::wstring& filePath, const std::string& timecode, std::vector<BYTE>& outBmpData) {
@@ -78,9 +281,9 @@ bool VideoRenderer::ExtractFrameBmp(const std::wstring& ffmpegPath, const std::w
     }
     SetHandleInformation(hReadPipe, HANDLE_FLAG_INHERIT, 0);
 
-    // Build command line: ffmpeg -y -ss <timecode> -i "path" -vframes 1 -f image2pipe -vcodec bmp pipe:1
+    // Build command line: ffmpeg -y -ss <timecode> -i "path" -vframes 1 -an -sn -f image2pipe -vcodec bmp pipe:1
     std::wstring cmdLine = L"\"" + ffmpegPath + L"\" -y -ss " + std::wstring(timecode.begin(), timecode.end())
-        + L" -i \"" + filePath + L"\" -vframes 1 -f image2pipe -vcodec bmp pipe:1";
+        + L" -i \"" + filePath + L"\" -vframes 1 -an -sn -f image2pipe -vcodec bmp pipe:1";
 
     STARTUPINFOW si = {0};
     si.cb = sizeof(STARTUPINFOW);
@@ -207,16 +410,43 @@ VideoThumbnailResult VideoRenderer::RenderThumbnail(const std::wstring& filePath
     std::wstring ffmpegPath = GetFFmpegPath();
 
     std::vector<BYTE> bmpBytes;
-    // Attempt seek at 2 seconds
-    bool extracted = ExtractFrameBmp(ffmpegPath, filePath, "00:00:02", bmpBytes);
+    bool extracted = false;
+
+    // Determine video duration to generate thumbnail scene at exact 50% midpoint
+    double totalDuration = GetVideoDuration(filePath, ffmpegPath);
+
+    if (totalDuration > 0.1) {
+        double midpointSec = totalDuration * 0.5;
+        // Keep slightly before EOF if needed
+        if (midpointSec > totalDuration - 0.05) {
+            midpointSec = (std::max)(0.0, totalDuration - 0.05);
+        }
+
+        int hours = (int)(midpointSec / 3600.0);
+        int minutes = (int)((midpointSec - hours * 3600.0) / 60.0);
+        double seconds = midpointSec - hours * 3600.0 - minutes * 60.0;
+
+        char timeBuf[64];
+        snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d:%06.3f", hours, minutes, seconds);
+
+        extracted = ExtractFrameBmp(ffmpegPath, filePath, timeBuf, bmpBytes);
+    }
+
+    // Fallbacks if 50% midpoint extraction failed or duration could not be determined
     if (!extracted || bmpBytes.size() < sizeof(BITMAPFILEHEADER)) {
-        // Fallback to 0.3 seconds for short clips
+        extracted = ExtractFrameBmp(ffmpegPath, filePath, "00:00:02", bmpBytes);
+    }
+    if (!extracted || bmpBytes.size() < sizeof(BITMAPFILEHEADER)) {
         extracted = ExtractFrameBmp(ffmpegPath, filePath, "00:00:00.3", bmpBytes);
+    }
+    if (!extracted || bmpBytes.size() < sizeof(BITMAPFILEHEADER)) {
+        extracted = ExtractFrameBmp(ffmpegPath, filePath, "00:00:00.0", bmpBytes);
     }
 
     if (!extracted || bmpBytes.size() < sizeof(BITMAPFILEHEADER)) {
         return res;
     }
+
 
     IStream* pStream = SHCreateMemStream(bmpBytes.data(), (UINT)bmpBytes.size());
     if (!pStream) return res;

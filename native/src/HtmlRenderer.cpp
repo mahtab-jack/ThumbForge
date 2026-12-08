@@ -99,6 +99,7 @@ HtmlThumbnailResult HtmlRenderer::RenderThumbnail(const std::wstring& filePath, 
         Gdiplus::Graphics g(finalBmp.get());
         g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
         g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
         g.Clear(Gdiplus::Color(255, 255, 255, 255)); // White page sheet
 
         if (!browser.empty() && PathFileExistsW(filePath.c_str())) {
@@ -131,9 +132,19 @@ HtmlThumbnailResult HtmlRenderer::RenderThumbnail(const std::wstring& filePath, 
                     std::unique_ptr<Gdiplus::Bitmap> pShot(Gdiplus::Bitmap::FromFile(tempPng.c_str()));
                     if (pShot && pShot->GetLastStatus() == Gdiplus::Ok &&
                         pShot->GetWidth() > 0 && pShot->GetHeight() > 0) {
-                        
-                        // Draw browser screenshot fitting the entire A4 canvas
-                        g.DrawImage(pShot.get(), 0, 0, targetW, targetH);
+                        // Draw browser screenshot fitting the entire A4 canvas without edge bleed
+                        Gdiplus::ImageAttributes imgAttr;
+                        imgAttr.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+                        g.DrawImage(
+                            pShot.get(),
+                            Gdiplus::Rect(0, 0, targetW, targetH),
+                            0,
+                            0,
+                            (int)pShot->GetWidth(),
+                            (int)pShot->GetHeight(),
+                            Gdiplus::UnitPixel,
+                            &imgAttr
+                        );
                         renderedWithBrowser = true;
                     }
                     DeleteFileW(tempPng.c_str());
@@ -181,10 +192,6 @@ HtmlThumbnailResult HtmlRenderer::RenderThumbnail(const std::wstring& filePath, 
                 g.FillRectangle(&pBrush, (float)(targetW * 0.08f), y, w, (float)(targetH * 0.035f));
             }
         }
-
-        // Draw crisp A4 document sheet border
-        Gdiplus::Pen borderPen(Gdiplus::Color(255, 200, 200, 205), 1.0f);
-        g.DrawRectangle(&borderPen, 0, 0, targetW - 1, targetH - 1);
     }
 
     res.hBitmap = GdiplusBitmapToHBitmap(finalBmp.get(), targetW, targetH);

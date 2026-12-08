@@ -33,7 +33,8 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void **ppv) {
         IsEqualCLSID(rclsid, CLSID_ThumbForgeApkThumbnailProvider) ||
         IsEqualCLSID(rclsid, CLSID_ThumbForgeCodeThumbnailProvider) ||
         IsEqualCLSID(rclsid, CLSID_ThumbForgeHtmlThumbnailProvider) ||
-        IsEqualCLSID(rclsid, CLSID_ThumbForgeEpubThumbnailProvider)) {
+        IsEqualCLSID(rclsid, CLSID_ThumbForgeEpubThumbnailProvider) ||
+        IsEqualCLSID(rclsid, CLSID_ThumbForgeImageThumbnailProvider)) {
         auto factory = new (std::nothrow) ClassFactory(rclsid);
         if (!factory) return E_OUTOFMEMORY;
 

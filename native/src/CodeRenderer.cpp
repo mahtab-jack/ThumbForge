@@ -71,29 +71,82 @@ CodeThumbnailResult CodeRenderer::RenderThumbnail(const std::wstring& filePath, 
     return RenderFromMemory(buffer.data(), buffer.size(), ext, cx);
 }
 
+static std::wstring GetBadgeLabel(const std::wstring& ext, const std::string& text) {
+    if (!ext.empty()) {
+        std::wstring clean = (ext[0] == L'.') ? ext.substr(1) : ext;
+        std::transform(clean.begin(), clean.end(), clean.begin(), ::towupper);
+        if (clean == L"MARKDOWN") return L"MD";
+        if (!clean.empty()) return clean;
+    }
+    // Fallback content detection when stream has no filename
+    if (!text.empty()) {
+        size_t first = text.find_first_not_of(" \t\r\n");
+        if (first != std::string::npos) {
+            if (text[first] == '{' || text[first] == '[') return L"JSON";
+            if (text[first] == '#') return L"MD";
+            if (text[first] == '<') return L"XML";
+        }
+    }
+    return L"TXT";
+}
+
+static Gdiplus::Color GetBadgeColor(const std::wstring& badge) {
+    if (badge == L"JSON" || badge == L"YAML" || badge == L"YML" || badge == L"TOML") {
+        return Gdiplus::Color(255, 217, 119, 6); // Amber
+    }
+    if (badge == L"MD") {
+        return Gdiplus::Color(255, 124, 58, 237); // Violet
+    }
+    if (badge == L"JS" || badge == L"MJS" || badge == L"CJS" || badge == L"JSX") {
+        return Gdiplus::Color(255, 202, 138, 4); // Gold
+    }
+    if (badge == L"TS" || badge == L"TSX" || badge == L"DART" || badge == L"GO") {
+        return Gdiplus::Color(255, 2, 132, 199); // Sky Blue
+    }
+    if (badge == L"CSS" || badge == L"SCSS" || badge == L"SASS" || badge == L"LESS") {
+        return Gdiplus::Color(255, 8, 145, 178); // Cyan
+    }
+    if (badge == L"PY" || badge == L"PYW" || badge == L"SH" || badge == L"BASH" || badge == L"SQL") {
+        return Gdiplus::Color(255, 5, 150, 105); // Emerald
+    }
+    if (badge == L"CPP" || badge == L"C" || badge == L"H" || badge == L"HPP" || badge == L"CS" || badge == L"RS") {
+        return Gdiplus::Color(255, 79, 70, 229); // Indigo
+    }
+    if (badge == L"JAVA" || badge == L"KT" || badge == L"SWIFT" || badge == L"RB" || badge == L"PHP") {
+        return Gdiplus::Color(255, 225, 29, 72); // Rose
+    }
+    return Gdiplus::Color(255, 71, 85, 105); // Slate
+}
+
 CodeThumbnailResult CodeRenderer::RenderFromMemory(const BYTE* data, size_t size, const std::wstring& ext, UINT cx) {
     CodeThumbnailResult res;
-    int targetSize = (int)cx;
-    if (targetSize < 48) targetSize = 48;
-    if (targetSize > 1024) targetSize = 1024;
-    res.width = targetSize;
-    res.height = targetSize;
+    // A4 portrait full-height dimensions
+    int targetH = (int)cx;
+    if (targetH < 64) targetH = 64;
+    if (targetH > 1024) targetH = 1024;
+    int targetW = (std::max)(1, (int)(targetH * 0.77f));
+    res.width = targetW;
+    res.height = targetH;
+    res.alphaType = WTSAT_RGB;
 
     // Convert raw bytes to lines of wide strings
     std::string text((const char*)data, (std::min)(size, (size_t)4096));
+    std::wstring badgeText = GetBadgeLabel(ext, text);
+    bool isDocStyle = (badgeText == L"MD" || badgeText == L"TXT");
+    size_t maxLineLen = isDocStyle ? 160 : 36;
+
     std::vector<std::wstring> lines;
     std::stringstream ss(text);
     std::string line;
-    while (std::getline(ss, line) && lines.size() < 16) {
-        // Simple ASCII/UTF-8 to wstring conversion
+    while (std::getline(ss, line) && lines.size() < 18) {
         std::wstring wline;
         for (char c : line) {
-            if (c == '\t') wline += L"    ";
+            if (c == '\t') wline += L"  ";
             else if ((unsigned char)c >= 32 && (unsigned char)c <= 126) wline += (wchar_t)c;
             else if ((unsigned char)c > 126) wline += (wchar_t)(unsigned char)c;
         }
-        if (wline.length() > 32) {
-            wline = wline.substr(0, 30) + L"..";
+        if (wline.length() > maxLineLen) {
+            wline = wline.substr(0, maxLineLen - 2) + L"..";
         }
         lines.push_back(wline);
     }
@@ -102,68 +155,94 @@ CodeThumbnailResult CodeRenderer::RenderFromMemory(const BYTE* data, size_t size
         lines.push_back(L"// Empty Document");
     }
 
-    auto finalBmp = std::make_unique<Gdiplus::Bitmap>(targetSize, targetSize, PixelFormat32bppARGB);
+    auto finalBmp = std::make_unique<Gdiplus::Bitmap>(targetW, targetH, PixelFormat32bppARGB);
     {
         Gdiplus::Graphics g(finalBmp.get());
         g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
         g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
         g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
-        g.Clear(Gdiplus::Color(0, 0, 0, 0));
 
-        // 1. Modern Editor Sheet Background
-        float pad = targetSize * 0.04f;
-        float sheetW = targetSize - pad * 2;
-        float sheetH = targetSize - pad * 2;
+        // Markdown (.md / .markdown) & plain text (.txt): clean white A4 page with black text
+        if (isDocStyle) {
+            g.Clear(Gdiplus::Color(255, 255, 255, 255));
+            Gdiplus::FontFamily sansFont(L"Segoe UI");
+            float padX = targetW * 0.10f;
+            float curY = targetH * 0.08f;
+            float maxW = targetW - padX * 2.0f;
+            float maxY = targetH * 0.92f;
 
-        Gdiplus::SolidBrush editorBg(Gdiplus::Color(0, 0, 0, 0)); // Transparent Background
-        g.FillRectangle(&editorBg, pad, pad, sheetW, sheetH);
+            float hFontSize = (std::max)(8.0f, targetH * 0.042f);
+            float bFontSize = (std::max)(6.5f, targetH * 0.028f);
+            Gdiplus::Font hFont(&sansFont, hFontSize, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+            Gdiplus::Font bFont(&sansFont, bFontSize, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+            Gdiplus::SolidBrush blackBrush(Gdiplus::Color(255, 17, 24, 39));
+            Gdiplus::SolidBrush subBrush(Gdiplus::Color(255, 55, 65, 81));
 
-        // 2. Title Header Bar with Format Badge
-        float headerH = sheetH * 0.16f;
-        Gdiplus::SolidBrush headerBg(Gdiplus::Color(0, 0, 0, 0)); // Transparent header
-        g.FillRectangle(&headerBg, pad, pad, sheetW, headerH);
+            Gdiplus::StringFormat wrapFmt;
+            wrapFmt.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
 
-        // Determine badge label and color based on format
-        std::wstring badgeText = L"CODE";
-        Gdiplus::Color badgeColor(255, 223, 225, 4); // #DFE104
-        Gdiplus::Color badgeTextColor(255, 0, 0, 0);
+            for (size_t i = 0; i < lines.size() && curY < maxY; ++i) {
+                std::wstring lineStr = lines[i];
+                if (lineStr.empty()) {
+                    curY += targetH * 0.018f;
+                    continue;
+                }
+                bool isHeading = (!lineStr.empty() && lineStr[0] == L'#');
+                if (isHeading) {
+                    size_t firstNonHash = lineStr.find_first_not_of(L"# ");
+                    if (firstNonHash != std::wstring::npos) {
+                        lineStr = lineStr.substr(firstNonHash);
+                    }
+                }
+                Gdiplus::Font* f = isHeading ? &hFont : &bFont;
+                Gdiplus::Brush* br = isHeading ? &blackBrush : &subBrush;
 
-        if (ext == L".json") {
-            badgeText = L"JSON";
-            badgeColor = Gdiplus::Color(255, 245, 158, 11); // Amber #F59E0B
-        } else if (ext == L".md" || ext == L".markdown") {
-            badgeText = L"MARKDOWN";
-            badgeColor = Gdiplus::Color(255, 168, 85, 247); // Purple #A855F7
-        } else if (ext == L".js" || ext == L".mjs") {
-            badgeText = L"JAVASCRIPT";
-            badgeColor = Gdiplus::Color(255, 223, 225, 4); // Acid Yellow #DFE104
-        } else if (ext == L".css") {
-            badgeText = L"CSS";
-            badgeColor = Gdiplus::Color(255, 6, 182, 212); // Cyan #06B6D4
-        }
+                Gdiplus::RectF layoutRect(padX, curY, maxW, maxY - curY);
+                Gdiplus::RectF measured;
+                g.MeasureString(lineStr.c_str(), -1, f, layoutRect, &wrapFmt, &measured);
 
-        // Draw Window Control Dots (red, yellow, green) on left
-        float dotR = headerH * 0.14f;
-        float dotY = pad + (headerH - dotR * 2) * 0.5f;
+                float drawH = (std::min)(measured.Height + 2.0f, maxY - curY);
+                g.DrawString(lineStr.c_str(), -1, f, Gdiplus::RectF(padX, curY, maxW, drawH), &wrapFmt, br);
+                curY += drawH + (isHeading ? targetH * 0.020f : targetH * 0.010f);
+            }
+
+            Gdiplus::Pen borderPen(Gdiplus::Color(255, 210, 214, 224), 1.0f);
+            g.DrawRectangle(&borderPen, 0, 0, targetW - 1, targetH - 1);
+        } else {
+        // 1. Clean Light Editor Sheet Background (great on both Windows Light & Dark themes)
+        g.Clear(Gdiplus::Color(255, 248, 249, 252)); // #F8F9FC
+
+        // 2. Title Header Bar with Extension Badge
+        float headerH = targetH * 0.13f;
+        Gdiplus::SolidBrush headerBg(Gdiplus::Color(255, 238, 240, 247)); // #EEF0F7
+        g.FillRectangle(&headerBg, 0.0f, 0.0f, (float)targetW, headerH);
+
+        Gdiplus::Color badgeColor = GetBadgeColor(badgeText);
+        Gdiplus::Color badgeTextColor(255, 255, 255, 255);
+
+        // Window Control Dots (red, yellow, green) on left
+        float dotR = headerH * 0.12f;
+        float dotY = (headerH - dotR * 2) * 0.5f;
         Gdiplus::SolidBrush dotRed(Gdiplus::Color(255, 239, 68, 68));
         Gdiplus::SolidBrush dotYellow(Gdiplus::Color(255, 234, 179, 8));
         Gdiplus::SolidBrush dotGreen(Gdiplus::Color(255, 34, 197, 94));
 
-        g.FillEllipse(&dotRed, pad + targetSize * 0.04f, dotY, dotR * 2, dotR * 2);
-        g.FillEllipse(&dotYellow, pad + targetSize * 0.04f + dotR * 2.8f, dotY, dotR * 2, dotR * 2);
-        g.FillEllipse(&dotGreen, pad + targetSize * 0.04f + dotR * 5.6f, dotY, dotR * 2, dotR * 2);
+        float dotStartX = targetW * 0.06f;
+        g.FillEllipse(&dotRed, dotStartX, dotY, dotR * 2, dotR * 2);
+        g.FillEllipse(&dotYellow, dotStartX + dotR * 2.8f, dotY, dotR * 2, dotR * 2);
+        g.FillEllipse(&dotGreen, dotStartX + dotR * 5.6f, dotY, dotR * 2, dotR * 2);
 
-        // Draw Format Pill Badge on right
-        float pillH = headerH * 0.65f;
-        float pillW = sheetW * 0.38f;
-        float pillX = targetSize - pad - pillW - (targetSize * 0.03f);
-        float pillY = pad + (headerH - pillH) * 0.5f;
+        // Extension Pill Badge on top right
+        float pillH = headerH * 0.58f;
+        float pillW = targetW * 0.34f;
+        float pillX = targetW - pillW - (targetW * 0.05f);
+        float pillY = (headerH - pillH) * 0.5f;
 
         Gdiplus::SolidBrush pillBrush(badgeColor);
         g.FillRectangle(&pillBrush, pillX, pillY, pillW, pillH);
 
-        Gdiplus::FontFamily sansFont(L"Arial");
-        Gdiplus::Font badgeFont(&sansFont, pillH * 0.55f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+        Gdiplus::FontFamily sansFont(L"Segoe UI");
+        Gdiplus::Font badgeFont(&sansFont, pillH * 0.54f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
         Gdiplus::SolidBrush badgeTextBrush(badgeTextColor);
         Gdiplus::StringFormat badgeFmt;
         badgeFmt.SetAlignment(Gdiplus::StringAlignmentCenter);
@@ -172,74 +251,87 @@ CodeThumbnailResult CodeRenderer::RenderFromMemory(const BYTE* data, size_t size
         g.DrawString(badgeText.c_str(), -1, &badgeFont, pillRect, &badgeFmt, &badgeTextBrush);
 
         // Header separator line
-        Gdiplus::Pen sepPen(Gdiplus::Color(255, 63, 63, 70), 1.0f);
-        g.DrawLine(&sepPen, pad, pad + headerH, pad + sheetW, pad + headerH);
+        Gdiplus::Pen sepPen(Gdiplus::Color(255, 216, 220, 232), 1.0f);
+        g.DrawLine(&sepPen, 0.0f, headerH, (float)targetW, headerH);
 
-        // 3. Code Gutter & Syntax Highlighted Lines
-        float bodyY = pad + headerH + (targetSize * 0.03f);
-        float bodyH = sheetH - headerH - (targetSize * 0.06f);
-        float gutterW = sheetW * 0.16f;
+        // 3. Code Gutter & Colorful Syntax Highlighted Lines
+        float bodyY = headerH + (targetH * 0.025f);
+        float bodyH = targetH - headerH - (targetH * 0.04f);
+        float gutterW = targetW * 0.14f;
 
         // Gutter line
-        g.DrawLine(&sepPen, pad + gutterW, bodyY, pad + gutterW, pad + sheetH);
+        g.DrawLine(&sepPen, gutterW, headerH, gutterW, (float)targetH);
 
-        // Fonts for code
         Gdiplus::FontFamily monoFont(L"Consolas");
-        float fontSize = (std::min)(14.0f, (bodyH / 11.0f) * 0.72f);
+        float fontSize = (std::min)(12.5f, (bodyH / 16.0f) * 0.78f);
         Gdiplus::Font codeFont(&monoFont, fontSize, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
 
-        Gdiplus::SolidBrush gutterTextBrush(Gdiplus::Color(255, 82, 82, 91)); // Zinc #52525B
-        Gdiplus::SolidBrush defaultTextBrush(Gdiplus::Color(255, 244, 244, 245)); // Off-white
-        Gdiplus::SolidBrush keyBrush(Gdiplus::Color(255, 223, 225, 4)); // Acid yellow
-        Gdiplus::SolidBrush stringBrush(Gdiplus::Color(255, 52, 211, 153)); // Emerald green #34D399
-        Gdiplus::SolidBrush tagBrush(Gdiplus::Color(255, 249, 115, 22)); // Orange #F97316
-        Gdiplus::SolidBrush keywordBrush(Gdiplus::Color(255, 192, 132, 252)); // Purple #C084FC
+        Gdiplus::SolidBrush gutterTextBrush(Gdiplus::Color(255, 148, 163, 184));  // #94A3B8
+        Gdiplus::SolidBrush defaultTextBrush(Gdiplus::Color(255, 30, 41, 59));    // #1E293B
+        Gdiplus::SolidBrush keyBrush(Gdiplus::Color(255, 180, 83, 9));            // #B45309 Amber
+        Gdiplus::SolidBrush stringBrush(Gdiplus::Color(255, 5, 150, 105));        // #059669 Emerald
+        Gdiplus::SolidBrush tagBrush(Gdiplus::Color(255, 2, 132, 199));           // #0284C7 Sky Blue
+        Gdiplus::SolidBrush keywordBrush(Gdiplus::Color(255, 124, 58, 237));      // #7C3AED Violet
+        Gdiplus::SolidBrush commentBrush(Gdiplus::Color(255, 100, 116, 139));     // #64748B Slate
 
-        float lineHeight = bodyH / 10.0f;
-        float codeX = pad + gutterW + targetSize * 0.02f;
-        float maxCodeW = (pad + sheetW - (targetSize * 0.025f)) - codeX;
+        float lineHeight = bodyH / 16.0f;
+        float codeX = gutterW + targetW * 0.03f;
+        float maxCodeW = (targetW - (targetW * 0.03f)) - codeX;
         if (maxCodeW < 10.0f) maxCodeW = 10.0f;
 
         Gdiplus::StringFormat codeFmt;
         codeFmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
         codeFmt.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
 
-        // Clip strictly inside the editor card body to prevent any overflow outside the border
-        Gdiplus::RectF clipRect(pad + gutterW + 1.0f, bodyY, sheetW - gutterW - 2.0f, bodyH);
+        Gdiplus::RectF clipRect(gutterW + 1.0f, bodyY, targetW - gutterW - 2.0f, bodyH);
         g.SetClip(clipRect);
 
-        for (size_t i = 0; i < lines.size() && i < 10; ++i) {
+        for (size_t i = 0; i < lines.size() && i < 16; ++i) {
             float y = bodyY + i * lineHeight;
 
-            // Line number: 01, 02...
             wchar_t lineNumStr[8] = {0};
             swprintf_s(lineNumStr, L"%02d", (int)(i + 1));
-            g.DrawString(lineNumStr, -1, &codeFont, Gdiplus::PointF(pad + targetSize * 0.02f, y), &gutterTextBrush);
+            g.DrawString(lineNumStr, -1, &codeFont, Gdiplus::PointF(targetW * 0.025f, y), &gutterTextBrush);
 
-            // Syntax highlighting color selection
             const std::wstring& curLine = lines[i];
             Gdiplus::Brush* lineBrush = &defaultTextBrush;
 
-            if (ext == L".json") {
-                if (curLine.find(L"\":") != std::wstring::npos) lineBrush = &keyBrush;
-                else if (curLine.find(L"\"") != std::wstring::npos) lineBrush = &stringBrush;
-            } else if (ext == L".md" || ext == L".markdown") {
-                if (curLine.rfind(L"#", 0) == 0) lineBrush = &keyBrush;
-                else if (curLine.rfind(L"-", 0) == 0 || curLine.rfind(L"*", 0) == 0) lineBrush = &stringBrush;
-                else if (curLine.find(L"`") != std::wstring::npos) lineBrush = &keywordBrush;
-            } else if (ext == L".js" || ext == L".mjs") {
-                if (curLine.find(L"const ") != std::wstring::npos ||
-                    curLine.find(L"let ") != std::wstring::npos ||
-                    curLine.find(L"function") != std::wstring::npos ||
-                    curLine.find(L"import ") != std::wstring::npos ||
-                    curLine.find(L"return ") != std::wstring::npos) {
-                    lineBrush = &keywordBrush;
-                } else if (curLine.find(L"//") != std::wstring::npos) {
-                    lineBrush = &gutterTextBrush;
+            // Universal colorful syntax highlighting across languages
+            if (curLine.find(L"//") != std::wstring::npos ||
+                curLine.find(L"/*") != std::wstring::npos ||
+                curLine.find(L"-- ") != std::wstring::npos) {
+                lineBrush = &commentBrush;
+            } else if (badgeText == L"JSON" || badgeText == L"YAML" || badgeText == L"YML") {
+                if (curLine.find(L"\":") != std::wstring::npos || curLine.find(L":") != std::wstring::npos) {
+                    lineBrush = &keyBrush;
+                } else if (curLine.find(L"\"") != std::wstring::npos || curLine.find(L"'") != std::wstring::npos) {
+                    lineBrush = &stringBrush;
                 }
-            } else if (ext == L".css") {
-                if (curLine.find(L"{") != std::wstring::npos) lineBrush = &tagBrush;
+            } else if (badgeText == L"MD") {
+                if (curLine.rfind(L"#", 0) == 0) lineBrush = &keywordBrush;
+                else if (curLine.rfind(L"-", 0) == 0 || curLine.rfind(L"*", 0) == 0) lineBrush = &stringBrush;
+                else if (curLine.find(L"`") != std::wstring::npos) lineBrush = &tagBrush;
+            } else if (badgeText == L"CSS" || badgeText == L"SCSS" || badgeText == L"LESS") {
+                if (curLine.find(L"{") != std::wstring::npos || curLine.find(L"}") != std::wstring::npos) lineBrush = &tagBrush;
                 else if (curLine.find(L":") != std::wstring::npos) lineBrush = &keyBrush;
+            } else if (curLine.find(L"import ") != std::wstring::npos ||
+                       curLine.find(L"export ") != std::wstring::npos ||
+                       curLine.find(L"const ") != std::wstring::npos ||
+                       curLine.find(L"let ") != std::wstring::npos ||
+                       curLine.find(L"var ") != std::wstring::npos ||
+                       curLine.find(L"function") != std::wstring::npos ||
+                       curLine.find(L"class ") != std::wstring::npos ||
+                       curLine.find(L"def ") != std::wstring::npos ||
+                       curLine.find(L"return") != std::wstring::npos ||
+                       curLine.find(L"#include") != std::wstring::npos ||
+                       curLine.find(L"SELECT ") != std::wstring::npos) {
+                lineBrush = &keywordBrush;
+            } else if (curLine.find(L"\"") != std::wstring::npos || curLine.find(L"'") != std::wstring::npos) {
+                lineBrush = &stringBrush;
+            } else if (curLine.find(L"<") != std::wstring::npos && curLine.find(L">") != std::wstring::npos) {
+                lineBrush = &tagBrush;
+            } else if (curLine.rfind(L"#", 0) == 0) {
+                lineBrush = &commentBrush;
             }
 
             Gdiplus::RectF lineRect(codeX, y, maxCodeW, lineHeight);
@@ -248,12 +340,13 @@ CodeThumbnailResult CodeRenderer::RenderFromMemory(const BYTE* data, size_t size
 
         g.ResetClip();
 
-        // Outer Border
-        Gdiplus::Pen borderPen(Gdiplus::Color(255, 63, 63, 70), 1.5f);
-        g.DrawRectangle(&borderPen, pad, pad, sheetW, sheetH);
+        // Subtle outer border
+        Gdiplus::Pen borderPen(Gdiplus::Color(255, 210, 214, 224), 1.0f);
+        g.DrawRectangle(&borderPen, 0, 0, targetW - 1, targetH - 1);
+        }
     }
 
-    res.hBitmap = GdiplusBitmapToHBitmap(finalBmp.get(), targetSize, targetSize);
+    res.hBitmap = GdiplusBitmapToHBitmap(finalBmp.get(), targetW, targetH);
     res.success = (res.hBitmap != nullptr);
     return res;
 }

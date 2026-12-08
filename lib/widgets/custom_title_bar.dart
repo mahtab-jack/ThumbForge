@@ -4,7 +4,9 @@ import 'package:window_manager/window_manager.dart';
 import '../theme/kinetic_theme.dart';
 
 class CustomTitleBar extends StatefulWidget {
-  const CustomTitleBar({super.key});
+  final VoidCallback? onSettingsPressed;
+
+  const CustomTitleBar({super.key, this.onSettingsPressed});
 
   @override
   State<CustomTitleBar> createState() => _CustomTitleBarState();
@@ -13,24 +15,12 @@ class CustomTitleBar extends StatefulWidget {
 class _CustomTitleBarState extends State<CustomTitleBar> {
   bool _closeHovered = false;
   bool _minimizeHovered = false;
-  bool _maximizeHovered = false;
-  bool _themeHovered = false;
   bool _githubHovered = false;
+  bool _settingsHovered = false;
 
   void _handleMinimize() {
     if (!Platform.environment.containsKey('FLUTTER_TEST')) {
       windowManager.minimize();
-    }
-  }
-
-  void _handleMaximize() async {
-    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
-      final isMax = await windowManager.isMaximized();
-      if (isMax) {
-        windowManager.unmaximize();
-      } else {
-        windowManager.maximize();
-      }
     }
   }
 
@@ -45,11 +35,13 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
     final palette = KineticPalette.of(context);
 
     return Container(
-      height: 42,
+      height: 44,
       decoration: BoxDecoration(
-        color: palette.muted,
+        color: palette.isDark
+            ? Colors.white.withValues(alpha: 0.04)
+            : Colors.white.withValues(alpha: 0.65),
         border: Border(
-          bottom: BorderSide(color: palette.border, width: 1.5),
+          bottom: BorderSide(color: palette.border, width: 1.0),
         ),
       ),
       child: Row(
@@ -62,8 +54,8 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
               child: Row(
                 children: [
                   SizedBox(
-                    width: 22,
-                    height: 22,
+                    width: 24,
+                    height: 24,
                     child: Image.asset(
                       'Assets/app_icon.png',
                       fit: BoxFit.contain,
@@ -71,7 +63,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
                   ),
                   const SizedBox(width: 10),
                   Text(
-                    'THUMBFORGE // THUMBNAIL MANAGER',
+                    'THUMBFORGE',
                     style: KineticTheme.labelSmall.copyWith(
                       color: palette.foreground,
                       fontWeight: FontWeight.w800,
@@ -115,10 +107,9 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.open_in_new,
-                          size: 15,
-                          color: palette.foreground,
+                        CustomPaint(
+                          size: const Size(15, 15),
+                          painter: _GitHubIconPainter(color: palette.foreground),
                         ),
                         const SizedBox(width: 8),
                         Text(
@@ -140,38 +131,24 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
                 color: palette.border,
               ),
 
-              // Light / Dark Theme Button
+              // Settings Button
               MouseRegion(
                 cursor: SystemMouseCursors.click,
-                onEnter: (_) => setState(() => _themeHovered = true),
-                onExit: (_) => setState(() => _themeHovered = false),
+                onEnter: (_) => setState(() => _settingsHovered = true),
+                onExit: (_) => setState(() => _settingsHovered = false),
                 child: GestureDetector(
-                  onTap: () {
-                    final current = appThemeModeNotifier.value;
-                    appThemeModeNotifier.value = (current == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark);
-                  },
+                  onTap: widget.onSettingsPressed,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 150),
+                    width: 44,
                     height: 42,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    color: _themeHovered ? palette.surface : Colors.transparent,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          palette.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                          size: 15,
-                          color: palette.accent,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          palette.isDark ? 'LIGHT MODE' : 'DARK MODE',
-                          style: KineticTheme.labelSmall.copyWith(
-                            color: palette.foreground,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
+                    color: _settingsHovered ? palette.surface : Colors.transparent,
+                    child: Center(
+                      child: Icon(
+                        Icons.settings_outlined,
+                        size: 16,
+                        color: palette.foreground,
+                      ),
                     ),
                   ),
                 ),
@@ -198,28 +175,6 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
                       child: Icon(
                         Icons.remove,
                         size: 16,
-                        color: palette.foreground,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              // Maximize / Restore
-              MouseRegion(
-                cursor: SystemMouseCursors.click,
-                onEnter: (_) => setState(() => _maximizeHovered = true),
-                onExit: (_) => setState(() => _maximizeHovered = false),
-                child: GestureDetector(
-                  onTap: _handleMaximize,
-                  child: Container(
-                    width: 46,
-                    height: 42,
-                    color: _maximizeHovered ? palette.surface : Colors.transparent,
-                    child: Center(
-                      child: Icon(
-                        Icons.crop_square,
-                        size: 14,
                         color: palette.foreground,
                       ),
                     ),
@@ -254,4 +209,56 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
       ),
     );
   }
+}
+
+class _GitHubIconPainter extends CustomPainter {
+  final Color color;
+  _GitHubIconPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    // GitHub Octocat mark normalized to 24x24 viewBox
+    final scale = size.width / 24.0;
+    canvas.save();
+    canvas.scale(scale, size.height / 24.0);
+
+    final path = Path()
+      ..moveTo(12, 0.5)
+      ..cubicTo(5.37, 0.5, 0, 5.87, 0, 12.5)
+      ..cubicTo(0, 17.8, 3.44, 22.3, 8.21, 23.89)
+      ..cubicTo(8.81, 24.0, 9.03, 23.63, 9.03, 23.31)
+      ..cubicTo(9.03, 23.02, 9.02, 22.27, 9.02, 21.26)
+      ..cubicTo(5.67, 21.99, 4.97, 19.65, 4.97, 19.65)
+      ..cubicTo(4.42, 18.26, 3.63, 17.89, 3.63, 17.89)
+      ..cubicTo(2.54, 17.15, 3.71, 17.16, 3.71, 17.16)
+      ..cubicTo(4.92, 17.25, 5.56, 18.4, 5.56, 18.4)
+      ..cubicTo(6.63, 20.24, 8.38, 19.71, 9.07, 19.4)
+      ..cubicTo(9.18, 18.62, 9.49, 18.09, 9.83, 17.79)
+      ..cubicTo(7.16, 17.49, 4.35, 16.46, 4.35, 11.86)
+      ..cubicTo(4.35, 10.55, 4.82, 9.48, 5.59, 8.64)
+      ..cubicTo(5.47, 8.33, 5.05, 7.11, 5.71, 5.45)
+      ..cubicTo(5.71, 5.45, 6.72, 5.13, 9.01, 6.68)
+      ..cubicTo(9.97, 6.41, 11.0, 6.28, 12.02, 6.27)
+      ..cubicTo(13.04, 6.28, 14.07, 6.41, 15.03, 6.68)
+      ..cubicTo(17.32, 5.13, 18.33, 5.45, 18.33, 5.45)
+      ..cubicTo(18.99, 7.11, 18.57, 8.33, 18.45, 8.64)
+      ..cubicTo(19.22, 9.48, 19.69, 10.55, 19.69, 11.86)
+      ..cubicTo(19.69, 16.47, 16.88, 17.49, 14.2, 17.78)
+      ..cubicTo(14.63, 18.15, 15.01, 18.88, 15.01, 20.0)
+      ..cubicTo(15.01, 21.6, 15.0, 22.89, 15.0, 23.31)
+      ..cubicTo(15.0, 23.63, 15.22, 24.01, 15.83, 23.89)
+      ..cubicTo(20.56, 22.3, 24.0, 17.8, 24.0, 12.5)
+      ..cubicTo(24.0, 5.87, 18.63, 0.5, 12.0, 0.5)
+      ..close();
+
+    canvas.drawPath(path, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _GitHubIconPainter oldDelegate) => oldDelegate.color != color;
 }

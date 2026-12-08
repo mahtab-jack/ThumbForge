@@ -6,6 +6,7 @@
 #include "CodeRenderer.h"
 #include "HtmlRenderer.h"
 #include "EpubRenderer.h"
+#include "ImageRenderer.h"
 #include "ShellRegistry.h"
 #include <iostream>
 #include <fstream>
@@ -93,6 +94,9 @@ int wmain(int argc, wchar_t* argv[]) {
                    << L"\"isEpubEnabled\":" << (st.isEpubEnabled ? L"true" : L"false") << L","
                    << L"\"epubExtensionsEnabledCount\":" << st.epubExtensionsEnabledCount << L","
                    << L"\"totalEpubExtensionsCount\":" << st.totalEpubExtensionsCount << L","
+                   << L"\"isImageEnabled\":" << (st.isImageEnabled ? L"true" : L"false") << L","
+                   << L"\"imageExtensionsEnabledCount\":" << st.imageExtensionsEnabledCount << L","
+                   << L"\"totalImageExtensionsCount\":" << st.totalImageExtensionsCount << L","
                    << L"\"ffmpegPath\":\"";
         PrintJsonEscaped(ffmpeg);
         std::wcout << L"\"}\n";
@@ -107,6 +111,7 @@ int wmain(int argc, wchar_t* argv[]) {
         bool enableCode = true;
         bool enableHtml = true;
         bool enableEpub = true;
+        bool enableImage = true;
         std::wstring customDll;
 
         for (int i = 2; i < argc; ++i) {
@@ -125,10 +130,12 @@ int wmain(int argc, wchar_t* argv[]) {
             if (arg == L"--html=1" || arg == L"--html") enableHtml = true;
             if (arg == L"--epub=0" || arg == L"--no-epub") enableEpub = false;
             if (arg == L"--epub=1" || arg == L"--epub") enableEpub = true;
+            if (arg == L"--image=0" || arg == L"--no-image") enableImage = false;
+            if (arg == L"--image=1" || arg == L"--image") enableImage = true;
             if (arg.rfind(L"--dll=", 0) == 0) customDll = arg.substr(6);
         }
 
-        bool ok = ShellRegistry::Register(enablePdf, enableVideo, enableAudio, enableApk, enableCode, enableHtml, enableEpub, customDll);
+        bool ok = ShellRegistry::Register(enablePdf, enableVideo, enableAudio, enableApk, enableCode, enableHtml, enableEpub, customDll, enableImage);
         std::wcout << L"{\"success\":" << (ok ? L"true" : L"false") << L"}\n";
         return ok ? 0 : 1;
     }
@@ -378,6 +385,21 @@ int wmain(int argc, wchar_t* argv[]) {
                 return ok ? 0 : 1;
             }
             std::wcout << L"{\"success\":false,\"error\":\"Code thumbnail generation failed\"}\n";
+            return 1;
+        }
+
+        if (ImageRenderer::IsSupportedExtension(ext)) {
+            ImageThumbnailResult res = ImageRenderer::RenderThumbnail(filePath, cx);
+            if (res.success && res.hBitmap) {
+                bool ok = SaveHBitmapToPng(res.hBitmap, outPath);
+                DeleteObject(res.hBitmap);
+                std::wcout << L"{\"success\":" << (ok ? L"true" : L"false")
+                           << L",\"width\":" << res.width
+                           << L",\"height\":" << res.height
+                           << L",\"type\":\"image\"}\n";
+                return ok ? 0 : 1;
+            }
+            std::wcout << L"{\"success\":false,\"error\":\"Image thumbnail generation failed\"}\n";
             return 1;
         }
 

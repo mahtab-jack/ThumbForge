@@ -6,6 +6,7 @@
 #include "CodeRenderer.h"
 #include "HtmlRenderer.h"
 #include "EpubRenderer.h"
+#include "ImageRenderer.h"
 #include <shlwapi.h>
 
 extern std::atomic<long> g_dllRefCount;
@@ -609,8 +610,13 @@ IFACEMETHODIMP ThumbForgeCodeThumbnailProvider::GetThumbnail(UINT cx, HBITMAP *p
     *pdwAlpha = WTSAT_RGB;
 
     if (m_pStream) {
-        STATSTG stat;
-        if (SUCCEEDED(m_pStream->Stat(&stat, STATFLAG_NONAME)) && stat.cbSize.QuadPart > 0) {
+        STATSTG stat = {};
+        if (SUCCEEDED(m_pStream->Stat(&stat, STATFLAG_DEFAULT)) && stat.cbSize.QuadPart > 0) {
+            std::wstring streamName;
+            if (stat.pwcsName) {
+                streamName = stat.pwcsName;
+                CoTaskMemFree(stat.pwcsName);
+            }
             size_t size = (size_t)(std::min<ULONGLONG>)(stat.cbSize.QuadPart, 8192);
             std::vector<BYTE> buffer(size);
             LARGE_INTEGER zero = {0};
@@ -623,6 +629,9 @@ IFACEMETHODIMP ThumbForgeCodeThumbnailProvider::GetThumbnail(UINT cx, HBITMAP *p
                 }
 
                 std::wstring ext = PathFindExtensionW(m_filePath.c_str());
+                if (ext.empty() && !streamName.empty()) {
+                    ext = PathFindExtensionW(streamName.c_str());
+                }
                 CodeThumbnailResult res = CodeRenderer::RenderFromMemory(buffer.data(), (size_t)bytesRead, ext, cx);
                 if (res.success && res.hBitmap) {
                     *phbmp = res.hBitmap;
@@ -885,6 +894,124 @@ IFACEMETHODIMP ThumbForgeEpubThumbnailProvider::GetThumbnail(UINT cx, HBITMAP *p
 
     if (!renderPath.empty() && PathFileExistsW(renderPath.c_str())) {
         EpubThumbnailResult res = EpubRenderer::RenderThumbnail(renderPath, cx);
+        if (res.success && res.hBitmap) {
+            *phbmp = res.hBitmap;
+            *pdwAlpha = res.alphaType;
+            return S_OK;
+        }
+    }
+
+    return E_FAIL;
+}
+
+// ============================================================================
+// ThumbForgeImageThumbnailProvider Implementation
+// ============================================================================
+
+ThumbForgeImageThumbnailProvider::ThumbForgeImageThumbnailProvider() {
+    g_dllRefCount++;
+}
+
+ThumbForgeImageThumbnailProvider::~ThumbForgeImageThumbnailProvider() {
+    if (m_pStream) {
+        m_pStream->Release();
+        m_pStream = nullptr;
+    }
+    if (!m_tempFilePath.empty()) {
+        DeleteFileW(m_tempFilePath.c_str());
+        m_tempFilePath.clear();
+    }
+    g_dllRefCount--;
+}
+
+IFACEMETHODIMP ThumbForgeImageThumbnailProvider::QueryInterface(REFIID riid, void **ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = nullptr;
+
+    if (riid == IID_IUnknown || riid == __uuidof(IThumbnailProvider)) {
+        *ppv = static_cast<IThumbnailProvider*>(this);
+    } else if (riid == __uuidof(IInitializeWithStream)) {
+        *ppv = static_cast<IInitializeWithStream*>(this);
+    } else if (riid == __uuidof(IInitializeWithItem)) {
+        *ppv = static_cast<IInitializeWithItem*>(this);
+    } else if (riid == __uuidof(IInitializeWithFile)) {
+        *ppv = static_cast<IInitializeWithFile*>(this);
+    } else {
+        return E_NOINTERFACE;
+    }
+
+    AddRef();
+    return S_OK;
+}
+
+IFACEMETHODIMP_(ULONG) ThumbForgeImageThumbnailProvider::AddRef() {
+    return ++m_refCount;
+}
+
+IFACEMETHODIMP_(ULONG) ThumbForgeImageThumbnailProvider::Release() {
+    ULONG ref = --m_refCount;
+    if (ref == 0) {
+        delete this;
+    }
+    return ref;
+}
+
+IFACEMETHODIMP ThumbForgeImageThumbnailProvider::Initialize(IStream *pstream, DWORD /*grfMode*/) {
+    if (m_pStream) {
+        m_pStream->Release();
+        m_pStream = nullptr;
+    }
+    if (pstream) {
+        m_pStream = pstream;
+        m_pStream->AddRef();
+    }
+    return S_OK;
+}
+
+IFACEMETHODIMP ThumbForgeImageThumbnailProvider::Initialize(IShellItem *psi, DWORD /*grfMode*/) {
+    if (psi) {
+        PWSTR pszPath = nullptr;
+        if (SUCCEEDED(psi->GetDisplayName(SIGDN_FILESYSPATH, &pszPath)) && pszPath) {
+            m_filePath = pszPath;
+            CoTaskMemFree(pszPath);
+        }
+    }
+    return S_OK;
+}
+
+IFACEMETHODIMP ThumbForgeImageThumbnailProvider::Initialize(LPCWSTR pszFilePath, DWORD /*grfMode*/) {
+    if (pszFilePath) {
+        m_filePath = pszFilePath;
+    }
+    return S_OK;
+}
+
+IFACEMETHODIMP ThumbForgeImageThumbnailProvider::GetThumbnail(UINT cx, HBITMAP *phbmp, WTS_ALPHATYPE *pdwAlpha) {
+    if (!phbmp || !pdwAlpha) {
+        return E_POINTER;
+    }
+
+    *phbmp = nullptr;
+    *pdwAlpha = WTSAT_RGB;
+
+    std::wstring renderPath = m_filePath;
+    if ((renderPath.empty() || !PathFileExistsW(renderPath.c_str())) && m_pStream) {
+        std::wstring ext = PathFindExtensionW(m_filePath.c_str());
+        if (ext.empty()) {
+            STATSTG stat = {};
+            if (SUCCEEDED(m_pStream->Stat(&stat, STATFLAG_DEFAULT)) && stat.pwcsName) {
+                ext = PathFindExtensionW(stat.pwcsName);
+                CoTaskMemFree(stat.pwcsName);
+            }
+        }
+        if (ext.empty()) ext = L".heic";
+        if (DumpStreamToTempFile(m_pStream, ext, 100 * 1024 * 1024, m_tempFilePath)) {
+            renderPath = m_tempFilePath;
+        }
+    }
+
+    if (!renderPath.empty() && PathFileExistsW(renderPath.c_str())) {
+        ImageThumbnailResult res = ImageRenderer::RenderThumbnail(renderPath, cx);
         if (res.success && res.hBitmap) {
             *phbmp = res.hBitmap;
             *pdwAlpha = res.alphaType;

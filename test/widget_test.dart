@@ -12,8 +12,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('THUMBFORGE'), findsOneWidget);
-    expect(find.text('PDF THUMBNAILS'), findsOneWidget);
-    expect(find.text('VIDEO THUMBNAILS'), findsOneWidget);
+    expect(find.text('PDF'), findsOneWidget);
+    expect(find.text('Video'), findsOneWidget);
     expect(find.text('APPLY THUMBNAILS'), findsOneWidget);
     expect(find.text('RESET DEFAULTS'), findsOneWidget);
   });

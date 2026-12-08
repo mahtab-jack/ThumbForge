@@ -21,7 +21,7 @@ BOOL CALLBACK FindExistingAppWindowCallback(HWND hwnd, LPARAM lparam) {
     if (::wcscmp(class_name, L"FLUTTER_RUNNER_WIN32_WINDOW") == 0) {
       wchar_t title[512] = {0};
       ::GetWindowTextW(hwnd, title, 512);
-      if (::wcsstr(title, L"THUMBFORGE") != nullptr) {
+      if (::wcsstr(title, L"ThumbForge") != nullptr || ::wcsstr(title, L"THUMBFORGE") != nullptr) {
         context->target_hwnd = hwnd;
         return FALSE;
       }
@@ -96,8 +96,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
   Win32Window::Point origin(80, 60);
-  Win32Window::Size size(1320, 840);
-  if (!window.Create(L"THUMBFORGE // WINDOWS SHELL THUMBNAIL MANAGER", origin, size)) {
+  Win32Window::Size size(1000, 640);
+  if (!window.Create(L"ThumbForge", origin, size)) {
     if (single_instance_mutex != nullptr) {
       ::ReleaseMutex(single_instance_mutex);
       ::CloseHandle(single_instance_mutex);

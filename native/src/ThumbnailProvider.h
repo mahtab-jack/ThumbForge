@@ -194,4 +194,30 @@ private:
     std::wstring m_tempFilePath;
 };
 
+// HEIC / Image Provider: supports file, item & stream
+class ThumbForgeImageThumbnailProvider : public IThumbnailProvider,
+                                         public IInitializeWithStream,
+                                         public IInitializeWithItem,
+                                         public IInitializeWithFile
+{
+public:
+    ThumbForgeImageThumbnailProvider();
+    virtual ~ThumbForgeImageThumbnailProvider();
+
+    IFACEMETHODIMP QueryInterface(REFIID riid, void **ppv) override;
+    IFACEMETHODIMP_(ULONG) AddRef() override;
+    IFACEMETHODIMP_(ULONG) Release() override;
+
+    IFACEMETHODIMP Initialize(IStream *pstream, DWORD grfMode) override;
+    IFACEMETHODIMP Initialize(IShellItem *psi, DWORD grfMode) override;
+    IFACEMETHODIMP Initialize(LPCWSTR pszFilePath, DWORD grfMode) override;
+    IFACEMETHODIMP GetThumbnail(UINT cx, HBITMAP *phbmp, WTS_ALPHATYPE *pdwAlpha) override;
+
+private:
+    std::atomic<long> m_refCount{1};
+    IStream* m_pStream{nullptr};
+    std::wstring m_filePath;
+    std::wstring m_tempFilePath;
+};
+
 using ThumbForgeThumbnailProvider = ThumbForgePdfThumbnailProvider;

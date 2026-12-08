@@ -4,14 +4,15 @@ import 'package:google_fonts/google_fonts.dart';
 final ValueNotifier<ThemeMode> appThemeModeNotifier = ValueNotifier<ThemeMode>(ThemeMode.dark);
 
 class KineticColors {
-  static const Color background = Color(0xFF09090B);
-  static const Color foreground = Color(0xFFFAFAFA);
-  static const Color muted = Color(0xFF27272A);
-  static const Color mutedForeground = Color(0xFFA1A1AA);
-  static const Color accent = Color(0xFFDFE104);
-  static const Color accentForeground = Color(0xFF000000);
-  static const Color border = Color(0xFF3F3F46);
-  static const Color borderLight = Color(0xFF52525B);
+  static const Color background = Color(0xFF000000);
+  static const Color foreground = Color(0xFFF5F6FA);
+  static const Color muted = Color(0xFF0E0E16);
+  static const Color mutedForeground = Color(0xFF989BB0);
+  static const Color accent = Color(0xFF7C4DFF);
+  static const Color accentSecondary = Color(0xFFC4C6D2);
+  static const Color accentForeground = Color(0xFFFFFFFF);
+  static const Color border = Color(0x26FFFFFF);
+  static const Color borderLight = Color(0x40FFFFFF);
   static const Color success = Color(0xFF10B981);
   static const Color error = Color(0xFFEF4444);
 }
@@ -44,32 +45,57 @@ class KineticPalette {
   static KineticPalette of(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     if (isDark) {
+      // AMOLED Liquid Glass (matching app icon: obsidian + frosted silver + violet)
       return const KineticPalette(
         isDark: true,
-        background: Color(0xFF09090B),
-        foreground: Color(0xFFFAFAFA),
-        surface: Color(0xFF141418),
-        muted: Color(0xFF27272A),
-        mutedForeground: Color(0xFFA1A1AA),
-        accent: Color(0xFFDFE104),
-        accentForeground: Color(0xFF000000),
-        border: Color(0xFF3F3F46),
-        borderLight: Color(0xFF52525B),
+        background: Color(0xFF000000),
+        foreground: Color(0xFFF5F6FA),
+        surface: Color(0x1AFFFFFF),
+        muted: Color(0xFF0D0D14),
+        mutedForeground: Color(0xFF9A9DB2),
+        accent: Color(0xFF7C4DFF),
+        accentForeground: Color(0xFFFFFFFF),
+        border: Color(0x24FFFFFF),
+        borderLight: Color(0x40FFFFFF),
       );
     } else {
+      // Light Liquid Glass (matching app icon: frosted silver-grey + violet)
       return const KineticPalette(
         isDark: false,
-        background: Color(0xFFF4F4F6),
-        foreground: Color(0xFF09090B),
-        surface: Color(0xFFFFFFFF),
-        muted: Color(0xFFE4E4E7),
-        mutedForeground: Color(0xFF52525B),
-        accent: Color(0xFFDFE104),
-        accentForeground: Color(0xFF000000),
-        border: Color(0xFFD4D4D8),
-        borderLight: Color(0xFFA1A1AA),
+        background: Color(0xFFECEEF6),
+        foreground: Color(0xFF12121A),
+        surface: Color(0xCCFFFFFF),
+        muted: Color(0xFFE1E4F0),
+        mutedForeground: Color(0xFF5A5E75),
+        accent: Color(0xFF6D3DE0),
+        accentForeground: Color(0xFFFFFFFF),
+        border: Color(0xFFD0D4E4),
+        borderLight: Color(0xFFFFFFFF),
       );
     }
+  }
+
+  BoxDecoration glassDecoration({
+    bool active = false,
+    bool hovered = false,
+  }) {
+    return BoxDecoration(
+      borderRadius: BorderRadius.zero,
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withValues(alpha: active ? 0.10 : (hovered ? 0.07 : 0.04)),
+          accent.withValues(alpha: active ? 0.14 : 0.02),
+        ],
+      ),
+      border: Border.all(
+        color: active
+            ? accent.withValues(alpha: 0.75)
+            : (hovered ? borderLight : border),
+        width: 1.5,
+      ),
+    );
   }
 }
 
@@ -78,20 +104,20 @@ class KineticTheme {
     final darkBase = ThemeData.dark();
     return darkBase.copyWith(
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: const Color(0xFF09090B),
+      scaffoldBackgroundColor: const Color(0xFF000000),
       primaryColor: KineticColors.accent,
-      dividerColor: const Color(0xFF3F3F46),
+      dividerColor: const Color(0x24FFFFFF),
       textTheme: GoogleFonts.spaceGroteskTextTheme(darkBase.textTheme).apply(
-        bodyColor: const Color(0xFFFAFAFA),
-        displayColor: const Color(0xFFFAFAFA),
+        bodyColor: const Color(0xFFF5F6FA),
+        displayColor: const Color(0xFFF5F6FA),
       ),
       colorScheme: const ColorScheme.dark(
-        surface: Color(0xFF27272A),
+        surface: Color(0xFF0D0D14),
         primary: KineticColors.accent,
         onPrimary: KineticColors.accentForeground,
-        secondary: KineticColors.accent,
-        onSecondary: KineticColors.accentForeground,
-        onSurface: Color(0xFFFAFAFA),
+        secondary: Color(0xFFC4C6D2),
+        onSecondary: Color(0xFF111118),
+        onSurface: Color(0xFFF5F6FA),
       ),
     );
   }
@@ -100,20 +126,20 @@ class KineticTheme {
     final lightBase = ThemeData.light();
     return lightBase.copyWith(
       brightness: Brightness.light,
-      scaffoldBackgroundColor: const Color(0xFFF4F4F6),
-      primaryColor: KineticColors.accent,
-      dividerColor: const Color(0xFFD4D4D8),
+      scaffoldBackgroundColor: const Color(0xFFECEEF6),
+      primaryColor: const Color(0xFF6D3DE0),
+      dividerColor: const Color(0xFFD0D4E4),
       textTheme: GoogleFonts.spaceGroteskTextTheme(lightBase.textTheme).apply(
-        bodyColor: const Color(0xFF09090B),
-        displayColor: const Color(0xFF09090B),
+        bodyColor: const Color(0xFF12121A),
+        displayColor: const Color(0xFF12121A),
       ),
       colorScheme: const ColorScheme.light(
-        surface: Color(0xFFE4E4E7),
-        primary: KineticColors.accent,
-        onPrimary: KineticColors.accentForeground,
-        secondary: KineticColors.accent,
-        onSecondary: KineticColors.accentForeground,
-        onSurface: Color(0xFF09090B),
+        surface: Color(0xFFE1E4F0),
+        primary: Color(0xFF6D3DE0),
+        onPrimary: Color(0xFFFFFFFF),
+        secondary: Color(0xFF9E8CFF),
+        onSecondary: Color(0xFF12121A),
+        onSurface: Color(0xFF12121A),
       ),
     );
   }

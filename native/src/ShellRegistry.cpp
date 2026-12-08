@@ -34,7 +34,8 @@ static bool IsOurClsid(const wchar_t* val) {
             _wcsicmp(val, kApkClsidString) == 0 ||
             _wcsicmp(val, kCodeClsidString) == 0 ||
             _wcsicmp(val, kHtmlClsidString) == 0 ||
-            _wcsicmp(val, kEpubClsidString) == 0);
+            _wcsicmp(val, kEpubClsidString) == 0 ||
+            _wcsicmp(val, kImageClsidString) == 0);
 }
 
 bool ShellRegistry::BackupExtension(const std::wstring& ext) {
@@ -253,7 +254,7 @@ static bool RegisterClsid(const std::wstring& clsidStr, const std::wstring& desc
     return true;
 }
 
-bool ShellRegistry::Register(bool enablePdf, bool enableVideo, bool enableAudio, bool enableApk, bool enableCode, bool enableHtml, bool enableEpub, const std::wstring& customDllPath) {
+bool ShellRegistry::Register(bool enablePdf, bool enableVideo, bool enableAudio, bool enableApk, bool enableCode, bool enableHtml, bool enableEpub, const std::wstring& customDllPath, bool enableImage) {
     std::wstring dllPath = customDllPath.empty() ? GetModuleDllPath() : customDllPath;
 
     // Clean up rogue registrations
@@ -268,6 +269,7 @@ bool ShellRegistry::Register(bool enablePdf, bool enableVideo, bool enableAudio,
     RegisterClsid(kCodeClsidString, L"ThumbForge Code Thumbnail Provider", dllPath);
     RegisterClsid(kHtmlClsidString, L"ThumbForge HTML Thumbnail Provider", dllPath);
     RegisterClsid(kEpubClsidString, L"ThumbForge EPUB Thumbnail Provider", dllPath);
+    RegisterClsid(kImageClsidString, L"ThumbForge HEIC Image Thumbnail Provider", dllPath);
 
     // 2. Handle PDF
     if (enablePdf) {
@@ -359,6 +361,24 @@ bool ShellRegistry::Register(bool enablePdf, bool enableVideo, bool enableAudio,
         }
     }
 
+    // Restore any previously overridden Office extensions so Windows handles them natively
+    static const wchar_t* kLegacyOfficeExts[] = {
+        L".docx", L".doc", L".rtf", L".odt", L".xlsx", L".xls", L".ods", L".pptx", L".ppt", L".odp"
+    };
+    for (const auto* ext : kLegacyOfficeExts) {
+        RestoreExtension(ext);
+    }
+
+    // 8b. Handle HEIC / Image extensions
+    for (const auto& ext : kSupportedImageExtensions) {
+        if (enableImage) {
+            BackupExtension(ext);
+            SetExtensionHandler(ext, kImageClsidString);
+        } else {
+            RestoreExtension(ext);
+        }
+    }
+
     // 9. Save state & settings
     HKEY hSettings = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, kSettingsRoot, 0, nullptr, 0, KEY_WRITE, nullptr, &hSettings, nullptr) == ERROR_SUCCESS) {
@@ -369,6 +389,7 @@ bool ShellRegistry::Register(bool enablePdf, bool enableVideo, bool enableAudio,
         DWORD codVal = enableCode ? 1 : 0;
         DWORD htmVal = enableHtml ? 1 : 0;
         DWORD epbVal = enableEpub ? 1 : 0;
+        DWORD imgVal = enableImage ? 1 : 0;
         RegSetValueExW(hSettings, L"PdfEnabled", 0, REG_DWORD, (const BYTE*)&pdfVal, sizeof(DWORD));
         RegSetValueExW(hSettings, L"VideoEnabled", 0, REG_DWORD, (const BYTE*)&vidVal, sizeof(DWORD));
         RegSetValueExW(hSettings, L"AudioEnabled", 0, REG_DWORD, (const BYTE*)&audVal, sizeof(DWORD));
@@ -376,6 +397,7 @@ bool ShellRegistry::Register(bool enablePdf, bool enableVideo, bool enableAudio,
         RegSetValueExW(hSettings, L"CodeEnabled", 0, REG_DWORD, (const BYTE*)&codVal, sizeof(DWORD));
         RegSetValueExW(hSettings, L"HtmlEnabled", 0, REG_DWORD, (const BYTE*)&htmVal, sizeof(DWORD));
         RegSetValueExW(hSettings, L"EpubEnabled", 0, REG_DWORD, (const BYTE*)&epbVal, sizeof(DWORD));
+        RegSetValueExW(hSettings, L"ImageEnabled", 0, REG_DWORD, (const BYTE*)&imgVal, sizeof(DWORD));
         RegSetValueExW(hSettings, L"DllPath", 0, REG_SZ, (const BYTE*)dllPath.c_str(), (DWORD)(dllPath.length() + 1) * sizeof(wchar_t));
 
         std::wstring ffmpeg = GetFFmpegPath();
@@ -425,6 +447,10 @@ bool ShellRegistry::Unregister() {
         RestoreExtension(ext);
     }
 
+    for (const auto& ext : kSupportedImageExtensions) {
+        RestoreExtension(ext);
+    }
+
     // 2. Remove CLSIDs
     auto deleteClsid = [](const std::wstring& clsidStr) {
         std::wstring inprocKey = L"Software\\Classes\\CLSID\\" + clsidStr + L"\\InprocServer32";
@@ -439,6 +465,7 @@ bool ShellRegistry::Unregister() {
     deleteClsid(kCodeClsidString);
     deleteClsid(kHtmlClsidString);
     deleteClsid(kEpubClsidString);
+    deleteClsid(kImageClsidString);
 
     // 3. Update settings
     HKEY hSettings = nullptr;
@@ -451,6 +478,7 @@ bool ShellRegistry::Unregister() {
         RegSetValueExW(hSettings, L"CodeEnabled", 0, REG_DWORD, (const BYTE*)&zero, sizeof(DWORD));
         RegSetValueExW(hSettings, L"HtmlEnabled", 0, REG_DWORD, (const BYTE*)&zero, sizeof(DWORD));
         RegSetValueExW(hSettings, L"EpubEnabled", 0, REG_DWORD, (const BYTE*)&zero, sizeof(DWORD));
+        RegSetValueExW(hSettings, L"ImageEnabled", 0, REG_DWORD, (const BYTE*)&zero, sizeof(DWORD));
         RegCloseKey(hSettings);
     }
 
@@ -596,6 +624,25 @@ ShellStatusInfo ShellRegistry::GetStatus() {
     info.epubExtensionsEnabledCount = epubCount;
     info.isEpubEnabled = (epubCount > 0);
     info.totalEpubExtensionsCount = (int)kSupportedEpubExtensions.size();
+
+    // Check HEIC / Image extensions
+    int imageCount = 0;
+    for (const auto& ext : kSupportedImageExtensions) {
+        std::wstring iKeyPath = L"Software\\Classes\\" + ext + L"\\ShellEx\\" + std::wstring(kThumbnailProviderGuid);
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, iKeyPath.c_str(), 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+            wchar_t val[256] = {0};
+            DWORD valSize = sizeof(val);
+            if (RegQueryValueExW(hKey, nullptr, nullptr, nullptr, (LPBYTE)val, &valSize) == ERROR_SUCCESS) {
+                if (_wcsicmp(val, kImageClsidString) == 0) {
+                    imageCount++;
+                }
+            }
+            RegCloseKey(hKey);
+        }
+    }
+    info.imageExtensionsEnabledCount = imageCount;
+    info.isImageEnabled = (imageCount > 0);
+    info.totalImageExtensionsCount = (int)kSupportedImageExtensions.size();
 
     return info;
 }

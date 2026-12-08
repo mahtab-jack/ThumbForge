@@ -106,7 +106,7 @@ HBITMAP AudioRenderer::GdiplusBitmapToHBitmap(Gdiplus::Bitmap* pBmp, int width, 
 
     Gdiplus::BitmapData bmpData;
     Gdiplus::Rect rect(0, 0, width, height);
-    if (pBmp->LockBits(&rect, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &bmpData) == Gdiplus::Ok) {
+    if (pBmp->LockBits(&rect, Gdiplus::ImageLockModeRead, PixelFormat32bppPARGB, &bmpData) == Gdiplus::Ok) {
         int dstStride = width * 4;
         for (int y = 0; y < height; ++y) {
             memcpy((BYTE*)pBits + y * dstStride, (BYTE*)bmpData.Scan0 + y * bmpData.Stride, dstStride);
@@ -119,6 +119,7 @@ HBITMAP AudioRenderer::GdiplusBitmapToHBitmap(Gdiplus::Bitmap* pBmp, int width, 
 
 AudioThumbnailResult AudioRenderer::RenderThumbnail(const std::wstring& filePath, UINT cx) {
     AudioThumbnailResult res;
+    res.alphaType = WTSAT_ARGB;
     int size = (int)cx;
     if (size < 48) size = 48;
     if (size > 1024) size = 1024;
@@ -183,35 +184,31 @@ AudioThumbnailResult AudioRenderer::RenderThumbnail(const std::wstring& filePath
             }
         }
 
-        // Fallback: No cover image, render stylish vinyl record / audio card
-        float pad = size * 0.04f;
-        float cardSize = size - pad * 2;
-        Gdiplus::SolidBrush cardBg(Gdiplus::Color(0, 0, 0, 0)); // Transparent
-        g.FillRectangle(&cardBg, pad, pad, cardSize, cardSize);
-
-        // Concentric vinyl groove circles
-        Gdiplus::Pen groovePen(Gdiplus::Color(255, 39, 39, 42), 1.0f);
+        // Fallback: No cover image, render clean floating vinyl disc on transparent background
         float center = size * 0.5f;
-        for (float r = cardSize * 0.44f; r > cardSize * 0.22f; r -= cardSize * 0.06f) {
+        float discR = size * 0.45f;
+
+        Gdiplus::SolidBrush discBg(Gdiplus::Color(255, 28, 28, 36));
+        g.FillEllipse(&discBg, center - discR, center - discR, discR * 2, discR * 2);
+
+        // Subtle silver-grey vinyl grooves
+        Gdiplus::Pen groovePen(Gdiplus::Color(85, 200, 205, 220), 1.0f);
+        for (float r = discR * 0.88f; r > discR * 0.48f; r -= discR * 0.13f) {
             g.DrawEllipse(&groovePen, center - r, center - r, r * 2, r * 2);
         }
 
-        // Center vinyl label disc in acid yellow
-        float labelR = cardSize * 0.20f;
-        Gdiplus::SolidBrush labelBg(Gdiplus::Color(255, 223, 225, 4)); // #DFE104
+        // Center vinyl label disc in violet accent
+        float labelR = discR * 0.42f;
+        Gdiplus::SolidBrush labelBg(Gdiplus::Color(255, 124, 77, 255));
         g.FillEllipse(&labelBg, center - labelR, center - labelR, labelR * 2, labelR * 2);
 
         // Center music.png
         if (pMusicBmp) {
-            float iconSize = size * 0.36f;
+            float iconSize = size * 0.34f;
             float iconX = (size - iconSize) * 0.5f;
             float iconY = (size - iconSize) * 0.5f;
             g.DrawImage(pMusicBmp.get(), iconX, iconY, iconSize, iconSize);
         }
-
-        // Outer border
-        Gdiplus::Pen borderPen(Gdiplus::Color(255, 63, 63, 70), 1.5f);
-        g.DrawRectangle(&borderPen, pad, pad, cardSize, cardSize);
     }
 
     res.hBitmap = GdiplusBitmapToHBitmap(finalBmp.get(), size, size);
@@ -221,6 +218,7 @@ AudioThumbnailResult AudioRenderer::RenderThumbnail(const std::wstring& filePath
 
 AudioThumbnailResult AudioRenderer::RenderSample(bool withCover, UINT cx) {
     AudioThumbnailResult res;
+    res.alphaType = WTSAT_ARGB;
     int size = (int)cx;
     if (size < 48) size = 48;
     if (size > 1024) size = 1024;
@@ -270,31 +268,33 @@ AudioThumbnailResult AudioRenderer::RenderSample(bool withCover, UINT cx) {
                 float iconY = (size - iconSize) * 0.5f;
                 g.DrawImage(pMusicBmp.get(), iconX, iconY, iconSize, iconSize);
             }
-        } else {
-            // Vinyl disc style
-            Gdiplus::SolidBrush cardBg(Gdiplus::Color(0, 0, 0, 0)); // Transparent
-            g.FillRectangle(&cardBg, pad, pad, cardSize, cardSize);
 
+            Gdiplus::Pen borderPen(Gdiplus::Color(255, 63, 63, 70), 1.5f);
+            g.DrawRectangle(&borderPen, pad, pad, cardSize, cardSize);
+        } else {
+            // Floating vinyl disc on transparent background
             float center = size * 0.5f;
-            Gdiplus::Pen groovePen(Gdiplus::Color(255, 39, 39, 42), 1.0f);
-            for (float r = cardSize * 0.44f; r > cardSize * 0.22f; r -= cardSize * 0.06f) {
+            float discR = size * 0.45f;
+
+            Gdiplus::SolidBrush discBg(Gdiplus::Color(255, 28, 28, 36));
+            g.FillEllipse(&discBg, center - discR, center - discR, discR * 2, discR * 2);
+
+            Gdiplus::Pen groovePen(Gdiplus::Color(85, 200, 205, 220), 1.0f);
+            for (float r = discR * 0.88f; r > discR * 0.48f; r -= discR * 0.13f) {
                 g.DrawEllipse(&groovePen, center - r, center - r, r * 2, r * 2);
             }
 
-            float labelR = cardSize * 0.20f;
-            Gdiplus::SolidBrush labelBg(Gdiplus::Color(255, 223, 225, 4));
+            float labelR = discR * 0.42f;
+            Gdiplus::SolidBrush labelBg(Gdiplus::Color(255, 124, 77, 255));
             g.FillEllipse(&labelBg, center - labelR, center - labelR, labelR * 2, labelR * 2);
 
             if (pMusicBmp) {
-                float iconSize = size * 0.36f;
+                float iconSize = size * 0.34f;
                 float iconX = (size - iconSize) * 0.5f;
                 float iconY = (size - iconSize) * 0.5f;
                 g.DrawImage(pMusicBmp.get(), iconX, iconY, iconSize, iconSize);
             }
         }
-
-        Gdiplus::Pen borderPen(Gdiplus::Color(255, 63, 63, 70), 1.5f);
-        g.DrawRectangle(&borderPen, pad, pad, cardSize, cardSize);
     }
 
     res.hBitmap = GdiplusBitmapToHBitmap(finalBmp.get(), size, size);

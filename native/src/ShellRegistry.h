@@ -12,6 +12,7 @@ struct ShellStatusInfo {
     bool isCodeEnabled = false;
     bool isHtmlEnabled = false;
     bool isEpubEnabled = false;
+    bool isImageEnabled = false;
     int videoExtensionsEnabledCount = 0;
     int totalVideoExtensionsCount = 0;
     int audioExtensionsEnabledCount = 0;
@@ -22,12 +23,14 @@ struct ShellStatusInfo {
     int totalHtmlExtensionsCount = 0;
     int epubExtensionsEnabledCount = 0;
     int totalEpubExtensionsCount = 0;
+    int imageExtensionsEnabledCount = 0;
+    int totalImageExtensionsCount = 0;
 };
 
 class ShellRegistry {
 public:
     // Register COM CLSIDs and associate extensions
-    static bool Register(bool enablePdf, bool enableVideo, bool enableAudio = true, bool enableApk = true, bool enableCode = true, bool enableHtml = true, bool enableEpub = true, const std::wstring& customDllPath = L"");
+    static bool Register(bool enablePdf, bool enableVideo, bool enableAudio = true, bool enableApk = true, bool enableCode = true, bool enableHtml = true, bool enableEpub = true, const std::wstring& customDllPath = L"", bool enableImage = true);
 
     // Reset/Unregister: remove custom thumbnail associations, restore defaults, clean up
     static bool Unregister();

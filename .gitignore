@@ -50,3 +50,16 @@ app.*.map.json
 # Native build directories
 native/build*/
 AndroidManifest.xml
+test_output/
+
+# Secrets & sensitive files
+.env
+.env.*
+*.key
+*.pem
+*.jks
+*.keystore
+*.pfx
+*.p12
+*.tmp
+*.bak

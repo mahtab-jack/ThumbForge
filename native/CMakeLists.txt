@@ -23,6 +23,7 @@ set(COMMON_SOURCES
     src/CodeRenderer.cpp
     src/HtmlRenderer.cpp
     src/EpubRenderer.cpp
+    src/ImageRenderer.cpp
     src/ShellRegistry.cpp
 )
 
@@ -45,6 +46,7 @@ target_link_libraries(ThumbForgeProvider PRIVATE
     gdi32
     advapi32
     Cabinet
+    propsys
 )
 
 # 2. ThumbForgeCli.exe (companion CLI tool)
@@ -63,6 +65,7 @@ target_link_libraries(ThumbForgeCli PRIVATE
     gdi32
     advapi32
     Cabinet
+    propsys
 )
 
 

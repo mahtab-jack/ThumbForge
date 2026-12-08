@@ -73,6 +73,12 @@ IFACEMETHODIMP ClassFactory::CreateInstance(IUnknown *pUnkOuter, REFIID riid, vo
         HRESULT hr = provider->QueryInterface(riid, ppv);
         provider->Release();
         return hr;
+    } else if (IsEqualCLSID(m_clsid, CLSID_ThumbForgeImageThumbnailProvider)) {
+        auto provider = new (std::nothrow) ThumbForgeImageThumbnailProvider();
+        if (!provider) return E_OUTOFMEMORY;
+        HRESULT hr = provider->QueryInterface(riid, ppv);
+        provider->Release();
+        return hr;
     } else {
         auto provider = new (std::nothrow) ThumbForgePdfThumbnailProvider();
         if (!provider) return E_OUTOFMEMORY;

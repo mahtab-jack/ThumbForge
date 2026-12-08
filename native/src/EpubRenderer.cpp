@@ -50,8 +50,47 @@ HBITMAP EpubRenderer::GdiplusBitmapToHBitmap(Gdiplus::Bitmap* pBmp, int width, i
     return hBitmap;
 }
 
-static bool ExtractEntryWithTar(const std::wstring& epubPath, const std::string& entryName, std::vector<BYTE>& outData) {
+static std::string NormalizeZipEntry(std::string s) {
+    for (char& c : s) {
+        if (c == '\\') c = '/';
+    }
+    while (s.size() >= 2 && s[0] == '.' && s[1] == '/') {
+        s = s.substr(2);
+    }
+    while (!s.empty() && s[0] == '/') {
+        s = s.substr(1);
+    }
+    // Basic %20 URL decoding
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size() &&
+            isxdigit((unsigned char)s[i + 1]) && isxdigit((unsigned char)s[i + 2])) {
+            int val = std::stoi(s.substr(i + 1, 2), nullptr, 16);
+            out.push_back((char)val);
+            i += 2;
+        } else {
+            out.push_back(s[i]);
+        }
+    }
+    return out;
+}
+
+static std::wstring GetTarExePath() {
+    wchar_t sysDir[MAX_PATH] = {0};
+    if (GetSystemDirectoryW(sysDir, MAX_PATH) > 0) {
+        std::wstring p = std::wstring(sysDir) + L"\\tar.exe";
+        if (PathFileExistsW(p.c_str())) return p;
+    }
+    return L"tar.exe";
+}
+
+static bool ExtractEntryWithTar(const std::wstring& epubPath, const std::string& rawEntryName, std::vector<BYTE>& outData) {
     outData.clear();
+    if (epubPath.empty() || !PathFileExistsW(epubPath.c_str())) return false;
+    std::string entryName = NormalizeZipEntry(rawEntryName);
+    if (entryName.empty()) return false;
+
     SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
     HANDLE hRead = nullptr, hWrite = nullptr;
     if (!CreatePipe(&hRead, &hWrite, &sa, 0)) return false;
@@ -65,7 +104,7 @@ static bool ExtractEntryWithTar(const std::wstring& epubPath, const std::string&
 
     PROCESS_INFORMATION pi = { 0 };
     std::wstring entryW(entryName.begin(), entryName.end());
-    std::wstring cmd = L"tar.exe -xf \"" + epubPath + L"\" -O \"" + entryW + L"\"";
+    std::wstring cmd = L"\"" + GetTarExePath() + L"\" -xf \"" + epubPath + L"\" -O \"" + entryW + L"\"";
     std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
     cmdBuf.push_back(L'\0');
 
@@ -90,6 +129,56 @@ static bool ExtractEntryWithTar(const std::wstring& epubPath, const std::string&
     if (hWrite) CloseHandle(hWrite);
     CloseHandle(hRead);
     return false;
+}
+
+static std::vector<std::string> ListEntriesWithTar(const std::wstring& epubPath) {
+    std::vector<std::string> entries;
+    if (epubPath.empty() || !PathFileExistsW(epubPath.c_str())) return entries;
+
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
+    HANDLE hRead = nullptr, hWrite = nullptr;
+    if (!CreatePipe(&hRead, &hWrite, &sa, 0)) return entries;
+    SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW si = { sizeof(si) };
+    si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = hWrite;
+    si.hStdError = nullptr;
+
+    PROCESS_INFORMATION pi = { 0 };
+    std::wstring cmd = L"\"" + GetTarExePath() + L"\" -tf \"" + epubPath + L"\"";
+    std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
+    cmdBuf.push_back(L'\0');
+
+    if (CreateProcessW(nullptr, cmdBuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(hWrite);
+        hWrite = nullptr;
+
+        std::string all;
+        char buffer[16384];
+        DWORD bytesRead = 0;
+        while (ReadFile(hRead, buffer, sizeof(buffer), &bytesRead, nullptr) && bytesRead > 0) {
+            all.append(buffer, bytesRead);
+        }
+
+        WaitForSingleObject(pi.hProcess, 3000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        CloseHandle(hRead);
+
+        std::stringstream ss(all);
+        std::string line;
+        while (std::getline(ss, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+            if (!line.empty()) entries.push_back(line);
+        }
+        return entries;
+    }
+
+    if (hWrite) CloseHandle(hWrite);
+    CloseHandle(hRead);
+    return entries;
 }
 
 static bool ConvertWebPToPng(const std::vector<BYTE>& webpData, std::vector<BYTE>& outPngData) {
@@ -216,8 +305,22 @@ EpubThumbnailResult EpubRenderer::RenderThumbnail(const std::wstring& filePath, 
             }
         }
 
+        std::vector<std::string> allEntries;
+        if (opfPath.empty()) {
+            allEntries = ListEntriesWithTar(filePath);
+            for (const auto& e : allEntries) {
+                std::string low = e;
+                std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+                if (low.size() >= 4 && low.substr(low.size() - 4) == ".opf") {
+                    opfPath = e;
+                    break;
+                }
+            }
+        }
+
         std::string opfBaseDir;
         if (!opfPath.empty()) {
+            opfPath = NormalizeZipEntry(opfPath);
             size_t slash = opfPath.find_last_of("/\\");
             if (slash != std::string::npos) {
                 opfBaseDir = opfPath.substr(0, slash + 1);
@@ -234,11 +337,12 @@ EpubThumbnailResult EpubRenderer::RenderThumbnail(const std::wstring& filePath, 
         if (!opfPath.empty() && ExtractEntryWithTar(filePath, opfPath, opfBytes)) {
             std::string opfXml((const char*)opfBytes.data(), opfBytes.size());
 
-            // Extract Title
+            // Extract Title (<dc:title ...> or <title ...>)
             size_t tStart = opfXml.find("<dc:title");
+            if (tStart == std::string::npos) tStart = opfXml.find("<title");
             if (tStart != std::string::npos) {
                 size_t tOpen = opfXml.find(">", tStart);
-                size_t tEnd = opfXml.find("</dc:title>", tOpen);
+                size_t tEnd = opfXml.find("</", tOpen);
                 if (tOpen != std::string::npos && tEnd != std::string::npos) {
                     bookTitle = opfXml.substr(tOpen + 1, tEnd - tOpen - 1);
                 }
@@ -248,7 +352,7 @@ EpubThumbnailResult EpubRenderer::RenderThumbnail(const std::wstring& filePath, 
             size_t aStart = opfXml.find("<dc:creator");
             if (aStart != std::string::npos) {
                 size_t aOpen = opfXml.find(">", aStart);
-                size_t aEnd = opfXml.find("</dc:creator>", aOpen);
+                size_t aEnd = opfXml.find("</", aOpen);
                 if (aOpen != std::string::npos && aEnd != std::string::npos) {
                     bookAuthor = opfXml.substr(aOpen + 1, aEnd - aOpen - 1);
                 }
@@ -256,6 +360,7 @@ EpubThumbnailResult EpubRenderer::RenderThumbnail(const std::wstring& filePath, 
 
             // Look for cover in metadata or manifest
             size_t metaCoverPos = opfXml.find("name=\"cover\"");
+            if (metaCoverPos == std::string::npos) metaCoverPos = opfXml.find("name='cover'");
             std::string coverId;
             if (metaCoverPos != std::string::npos) {
                 size_t tagStart = opfXml.rfind("<meta", metaCoverPos);
@@ -266,9 +371,13 @@ EpubThumbnailResult EpubRenderer::RenderThumbnail(const std::wstring& filePath, 
                 }
             }
 
-            // Scan manifest items
+            // Scan manifest items (<item ... or <opf:item ...)
             size_t mPos = 0;
-            while ((mPos = opfXml.find("<item ", mPos)) != std::string::npos) {
+            while (true) {
+                size_t p1 = opfXml.find("<item", mPos);
+                size_t p2 = opfXml.find("<opf:item", mPos);
+                mPos = (std::min)(p1, p2);
+                if (mPos == std::string::npos) break;
                 size_t itemEnd = opfXml.find(">", mPos);
                 if (itemEnd == std::string::npos) break;
                 std::string itemTag = opfXml.substr(mPos, itemEnd - mPos + 1);
@@ -291,6 +400,26 @@ EpubThumbnailResult EpubRenderer::RenderThumbnail(const std::wstring& filePath, 
                 }
 
                 mPos = itemEnd + 1;
+            }
+        }
+
+        // Fallback: scan archive entries for cover image or first xhtml/html if OPF didn't provide them
+        if (coverHref.empty() && firstChapterHref.empty() && !filePath.empty()) {
+            if (allEntries.empty()) allEntries = ListEntriesWithTar(filePath);
+            for (const auto& e : allEntries) {
+                std::string low = e;
+                std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+                if (coverHref.empty() && low.find("cover") != std::string::npos &&
+                    (low.find(".jpg") != std::string::npos || low.find(".jpeg") != std::string::npos ||
+                     low.find(".png") != std::string::npos || low.find(".webp") != std::string::npos)) {
+                    coverHref = e;
+                    opfBaseDir.clear();
+                } else if (firstChapterHref.empty() &&
+                           (low.find(".xhtml") != std::string::npos || low.find(".html") != std::string::npos) &&
+                           low.find("toc") == std::string::npos && low.find("nav") == std::string::npos) {
+                    firstChapterHref = e;
+                    opfBaseDir.clear();
+                }
             }
         }
 
@@ -328,11 +457,14 @@ EpubThumbnailResult EpubRenderer::RenderThumbnail(const std::wstring& filePath, 
             }
         }
 
-        // 4. If no cover image, render first chapter XHTML via headless browser in A4 size
+        // 4. If no cover image, render first chapter XHTML via headless browser or clean text extraction
         if (!rendered && !firstChapterHref.empty()) {
             std::string fullXhtmlPath = opfBaseDir + firstChapterHref;
             std::vector<BYTE> xhtmlData;
-            if (ExtractEntryWithTar(filePath, fullXhtmlPath, xhtmlData) && !xhtmlData.empty()) {
+            if (!ExtractEntryWithTar(filePath, fullXhtmlPath, xhtmlData) || xhtmlData.empty()) {
+                ExtractEntryWithTar(filePath, firstChapterHref, xhtmlData);
+            }
+            if (!xhtmlData.empty()) {
                 std::wstring browser = HtmlRenderer::FindBrowserPath();
                 if (!browser.empty()) {
                     wchar_t tempDir[MAX_PATH] = {0};
@@ -370,13 +502,85 @@ EpubThumbnailResult EpubRenderer::RenderThumbnail(const std::wstring& filePath, 
                                 std::unique_ptr<Gdiplus::Bitmap> pShot(Gdiplus::Bitmap::FromFile(tempPng.c_str()));
                                 if (pShot && pShot->GetLastStatus() == Gdiplus::Ok &&
                                     pShot->GetWidth() > 0 && pShot->GetHeight() > 0) {
-                                    g.DrawImage(pShot.get(), 0, 0, targetW, targetH);
+                                    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+                                    Gdiplus::ImageAttributes imgAttr;
+                                    imgAttr.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+                                    g.DrawImage(
+                                        pShot.get(),
+                                        Gdiplus::Rect(0, 0, targetW, targetH),
+                                        0,
+                                        0,
+                                        (int)pShot->GetWidth(),
+                                        (int)pShot->GetHeight(),
+                                        Gdiplus::UnitPixel,
+                                        &imgAttr
+                                    );
                                     rendered = true;
                                 }
                                 DeleteFileW(tempPng.c_str());
                             }
                         }
                         DeleteFileW(tempXhtml.c_str());
+                    }
+                }
+
+                // Fallback: strip HTML tags from firstChapter and render clean A4 book page text
+                if (!rendered) {
+                    std::string html((const char*)xhtmlData.data(), (std::min)(xhtmlData.size(), (size_t)32768));
+                    size_t bodyPos = html.find("<body");
+                    if (bodyPos != std::string::npos) html = html.substr(bodyPos);
+
+                    std::string plain;
+                    bool inTag = false;
+                    for (char c : html) {
+                        if (c == '<') { inTag = true; continue; }
+                        if (c == '>') { inTag = false; plain.push_back(' '); continue; }
+                        if (!inTag) plain.push_back(c);
+                    }
+
+                    // Collapse whitespace
+                    std::string clean;
+                    bool prevSpace = true;
+                    for (char c : plain) {
+                        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                            if (!prevSpace) { clean.push_back(' '); prevSpace = true; }
+                        } else {
+                            clean.push_back(c);
+                            prevSpace = false;
+                        }
+                    }
+
+                    if (!clean.empty()) {
+                        int wlen = MultiByteToWideChar(CP_UTF8, 0, clean.c_str(), (int)clean.size(), nullptr, 0);
+                        std::wstring wText(wlen > 0 ? wlen : 0, L'\0');
+                        if (wlen > 0) MultiByteToWideChar(CP_UTF8, 0, clean.c_str(), (int)clean.size(), &wText[0], wlen);
+                        else wText = std::wstring(clean.begin(), clean.end());
+
+                        Gdiplus::FontFamily sansFont(L"Segoe UI");
+                        float padX = targetW * 0.10f;
+                        float curY = targetH * 0.08f;
+                        float maxW = targetW - padX * 2.0f;
+
+                        if (!bookTitle.empty()) {
+                            int tlen = MultiByteToWideChar(CP_UTF8, 0, bookTitle.c_str(), (int)bookTitle.size(), nullptr, 0);
+                            std::wstring wBookTitle(tlen > 0 ? tlen : 0, L'\0');
+                            if (tlen > 0) MultiByteToWideChar(CP_UTF8, 0, bookTitle.c_str(), (int)bookTitle.size(), &wBookTitle[0], tlen);
+                            else wBookTitle = std::wstring(bookTitle.begin(), bookTitle.end());
+
+                            Gdiplus::Font titleFont(&sansFont, (std::max)(8.0f, targetH * 0.042f), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+                            Gdiplus::SolidBrush titleBrush(Gdiplus::Color(255, 17, 24, 39));
+                            Gdiplus::RectF measured;
+                            g.MeasureString(wBookTitle.c_str(), -1, &titleFont, Gdiplus::RectF(padX, curY, maxW, targetH * 0.25f), nullptr, &measured);
+                            g.DrawString(wBookTitle.c_str(), -1, &titleFont, Gdiplus::RectF(padX, curY, maxW, measured.Height + 2.0f), nullptr, &titleBrush);
+                            curY += measured.Height + targetH * 0.03f;
+                        }
+
+                        Gdiplus::Font bodyFont(&sansFont, (std::max)(6.5f, targetH * 0.028f), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+                        Gdiplus::SolidBrush bodyBrush(Gdiplus::Color(255, 55, 65, 81));
+                        Gdiplus::StringFormat wrapFmt;
+                        wrapFmt.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
+                        g.DrawString(wText.c_str(), -1, &bodyFont, Gdiplus::RectF(padX, curY, maxW, targetH * 0.92f - curY), &wrapFmt, &bodyBrush);
+                        rendered = true;
                     }
                 }
             }

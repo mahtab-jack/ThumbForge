@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
@@ -13,6 +14,7 @@ class PreviewGallery extends StatefulWidget {
 }
 
 class _PreviewGalleryState extends State<PreviewGallery> {
+  final ScrollController _tabsScrollController = ScrollController();
   String _activeMode = 'pdf_normal';
   RenderResult? _currentResult;
   bool _isLoading = false;
@@ -38,6 +40,25 @@ class _PreviewGalleryState extends State<PreviewGallery> {
   void initState() {
     super.initState();
     _loadPreset(_activeMode);
+  }
+
+  @override
+  void dispose() {
+    _tabsScrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollTabs(double delta) {
+    if (!_tabsScrollController.hasClients) return;
+    final target = (_tabsScrollController.offset + delta).clamp(
+      0.0,
+      _tabsScrollController.position.maxScrollExtent,
+    );
+    _tabsScrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   Future<void> _loadPreset(String modeId) async {
@@ -66,7 +87,11 @@ class _PreviewGalleryState extends State<PreviewGallery> {
           'mp4', 'mkv', 'avi', 'mov', 'webm', 'wmv', 'flv', 'm4v', 'ts', '3gp',
           'mp3', 'flac', 'wav', 'm4a', 'aac', 'ogg', 'opus', 'wma',
           'apk',
-          'json', 'md', 'markdown', 'js', 'mjs', 'css',
+          'html', 'htm', 'epub', 'heic', 'heif',
+          'json', 'md', 'markdown', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx',
+          'css', 'scss', 'sass', 'less', 'py', 'java', 'kt', 'dart',
+          'c', 'cpp', 'h', 'hpp', 'cs', 'go', 'rs', 'php', 'rb', 'swift',
+          'sql', 'yaml', 'yml', 'xml', 'toml', 'ini', 'sh', 'bat', 'ps1', 'txt', 'csv',
         ],
       );
 
@@ -99,11 +124,7 @@ class _PreviewGalleryState extends State<PreviewGallery> {
     final palette = KineticPalette.of(context);
 
     return Container(
-      decoration: BoxDecoration(
-        color: palette.background,
-        borderRadius: BorderRadius.zero,
-        border: Border.all(color: palette.border, width: 2.0),
-      ),
+      decoration: palette.glassDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -111,9 +132,9 @@ class _PreviewGalleryState extends State<PreviewGallery> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             decoration: BoxDecoration(
-              color: palette.muted,
+              color: Colors.white.withValues(alpha: 0.04),
               border: Border(
-                bottom: BorderSide(color: palette.border, width: 1.5),
+                bottom: BorderSide(color: palette.border, width: 1.0),
               ),
             ),
             child: Row(
@@ -130,7 +151,7 @@ class _PreviewGalleryState extends State<PreviewGallery> {
                       const SizedBox(width: 10),
                       Flexible(
                         child: Text(
-                          'THUMBNAIL PREVIEW LAB',
+                          'THUMBNAIL PREVIEW',
                           overflow: TextOverflow.ellipsis,
                           style: KineticTheme.cardTitle.copyWith(
                             color: palette.foreground,
@@ -150,11 +171,13 @@ class _PreviewGalleryState extends State<PreviewGallery> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                       decoration: BoxDecoration(
-                        color: _activeMode == 'custom' ? palette.accent : Colors.transparent,
+                        color: _activeMode == 'custom'
+                            ? palette.accent
+                            : Colors.white.withValues(alpha: 0.06),
                         borderRadius: BorderRadius.zero,
                         border: Border.all(
-                          color: _activeMode == 'custom' ? palette.accent : palette.borderLight,
-                          width: 1.5,
+                          color: _activeMode == 'custom' ? palette.accent : palette.border,
+                          width: 1.2,
                         ),
                       ),
                       child: Text(
@@ -174,73 +197,110 @@ class _PreviewGalleryState extends State<PreviewGallery> {
 
           // Preset Mode Selector Tabs
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             decoration: BoxDecoration(
-              color: palette.isDark ? const Color(0xFF111114) : const Color(0xFFEBEBEF),
+              color: Colors.white.withValues(alpha: 0.02),
               border: Border(
                 bottom: BorderSide(color: palette.border, width: 1.0),
               ),
             ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  ..._presetModes.map((mode) {
-                    final isSelected = (_activeMode == mode['id']);
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8.0),
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          onTap: () => _loadPreset(mode['id']!),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: isSelected ? palette.foreground : Colors.transparent,
-                              borderRadius: BorderRadius.zero,
-                              border: Border.all(
-                                color: isSelected ? palette.foreground : palette.border,
-                                width: 1.0,
+            child: Row(
+              children: [
+                _tabArrowButton(
+                  palette: palette,
+                  icon: Icons.chevron_left,
+                  onTap: () => _scrollTabs(-180),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Listener(
+                    onPointerSignal: (event) {
+                      if (event is PointerScrollEvent && _tabsScrollController.hasClients) {
+                        final delta = event.scrollDelta.dy != 0
+                            ? event.scrollDelta.dy
+                            : event.scrollDelta.dx;
+                        final target = (_tabsScrollController.offset + delta).clamp(
+                          0.0,
+                          _tabsScrollController.position.maxScrollExtent,
+                        );
+                        _tabsScrollController.jumpTo(target);
+                      }
+                    },
+                    child: SingleChildScrollView(
+                      controller: _tabsScrollController,
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          ..._presetModes.map((mode) {
+                            final isSelected = (_activeMode == mode['id']);
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8.0),
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: GestureDetector(
+                                  onTap: () => _loadPreset(mode['id']!),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 150),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? palette.accent
+                                          : Colors.white.withValues(alpha: 0.04),
+                                      borderRadius: BorderRadius.zero,
+                                      border: Border.all(
+                                        color: isSelected ? palette.accent : palette.border,
+                                        width: 1.0,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      mode['label']!,
+                                      style: KineticTheme.labelSmall.copyWith(
+                                        color: isSelected
+                                            ? palette.accentForeground
+                                            : palette.mutedForeground,
+                                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
+                          if (_customFileName != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: palette.accent,
+                                borderRadius: BorderRadius.zero,
+                                border: Border.all(color: palette.accent, width: 1.0),
+                              ),
+                              child: Text(
+                                _customFileName!.toUpperCase(),
+                                style: KineticTheme.labelSmall.copyWith(
+                                  color: palette.accentForeground,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
-                            child: Text(
-                              mode['label']!,
-                              style: KineticTheme.labelSmall.copyWith(
-                                color: isSelected ? palette.background : palette.mutedForeground,
-                                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
-                  if (_customFileName != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: palette.accent,
-                        borderRadius: BorderRadius.zero,
-                        border: Border.all(color: palette.accent, width: 1.0),
-                      ),
-                      child: Text(
-                        _customFileName!.toUpperCase(),
-                        style: KineticTheme.labelSmall.copyWith(
-                          color: palette.accentForeground,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        ],
                       ),
                     ),
-                ],
-              ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _tabArrowButton(
+                  palette: palette,
+                  icon: Icons.chevron_right,
+                  onTap: () => _scrollTabs(180),
+                ),
+              ],
             ),
           ),
 
           // Main Canvas Display
           Expanded(
             child: Container(
-              color: palette.isDark ? const Color(0xFF070709) : const Color(0xFFEAEAEF),
+              color: Colors.transparent,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -295,9 +355,11 @@ class _PreviewGalleryState extends State<PreviewGallery> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             decoration: BoxDecoration(
-              color: palette.muted,
+              color: palette.isDark
+                  ? Colors.white.withValues(alpha: 0.04)
+                  : Colors.white.withValues(alpha: 0.55),
               border: Border(
-                top: BorderSide(color: palette.border, width: 1.5),
+                top: BorderSide(color: palette.border, width: 1.0),
               ),
             ),
             child: Row(
@@ -327,6 +389,34 @@ class _PreviewGalleryState extends State<PreviewGallery> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _tabArrowButton({
+    required KineticPalette palette,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 26,
+          height: 28,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.05),
+            border: Border.all(color: palette.border, width: 1.0),
+          ),
+          child: Center(
+            child: Icon(
+              icon,
+              size: 16,
+              color: palette.foreground,
+            ),
+          ),
+        ),
       ),
     );
   }

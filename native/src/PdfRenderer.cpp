@@ -98,118 +98,109 @@ static HBITMAP GdiplusBitmapToHBitmap(Gdiplus::Bitmap* pBmp, int width, int heig
 PdfThumbnailResult PdfRenderer::RenderLockedPdfIcon(UINT cx) {
     PdfThumbnailResult res;
     res.status = PdfRenderStatus::PasswordProtected;
-    res.alphaType = WTSAT_ARGB;
+    res.alphaType = WTSAT_RGB;
 
-    int size = (int)cx;
-    if (size < 48) size = 48;
-    if (size > 1024) size = 1024;
-    res.width = size;
-    res.height = size;
-
-    IStream* pPdfStream = SHCreateMemStream(kPdfPngData, (UINT)kPdfPngData_size);
-    if (!pPdfStream) return res;
-    std::unique_ptr<Gdiplus::Bitmap> pPdfBmp(Gdiplus::Bitmap::FromStream(pPdfStream));
-    pPdfStream->Release();
+    int targetH = (int)cx;
+    if (targetH < 48) targetH = 48;
+    if (targetH > 1024) targetH = 1024;
+    int targetW = (std::max)(1, (int)(targetH * 0.77f));
+    res.width = targetW;
+    res.height = targetH;
 
     IStream* pLockStream = SHCreateMemStream(kLockPngData, (UINT)kLockPngData_size);
     if (!pLockStream) return res;
     std::unique_ptr<Gdiplus::Bitmap> pLockBmp(Gdiplus::Bitmap::FromStream(pLockStream));
     pLockStream->Release();
 
-    if (!pPdfBmp || !pLockBmp) return res;
+    if (!pLockBmp) return res;
 
-    auto composite = std::make_unique<Gdiplus::Bitmap>(size, size, PixelFormat32bppARGB);
+    auto composite = std::make_unique<Gdiplus::Bitmap>(targetW, targetH, PixelFormat32bppARGB);
+    composite->SetResolution(96.0f, 96.0f);
     {
         Gdiplus::Graphics g(composite.get());
+        g.SetPageUnit(Gdiplus::UnitPixel);
         g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
         g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-        g.Clear(Gdiplus::Color(0, 0, 0, 0));
 
-        // 1. Draw clean base document sheet
-        float sheetW = size * 0.80f;
-        float sheetH = size * 0.94f;
-        float sheetX = (size - sheetW) * 0.5f;
-        float sheetY = (size - sheetH) * 0.5f;
-
-        Gdiplus::SolidBrush sheetBg(Gdiplus::Color(255, 245, 245, 248)); // Clean document sheet
-        g.FillRectangle(&sheetBg, sheetX, sheetY, sheetW, sheetH);
+        // 1. Full-height, full-width document sheet (no transparent/black margins)
+        g.Clear(Gdiplus::Color(255, 245, 245, 248));
 
         // Subtle document lines to signify document structure
         Gdiplus::SolidBrush lineBrush(Gdiplus::Color(255, 220, 220, 225));
         for (int i = 0; i < 6; ++i) {
-            float y = sheetY + sheetH * 0.18f + i * (sheetH * 0.08f);
-            float w = (i % 2 == 1) ? sheetW * 0.55f : sheetW * 0.72f;
-            g.FillRectangle(&lineBrush, sheetX + sheetW * 0.14f, y, w, sheetH * 0.035f);
+            float y = targetH * 0.16f + i * (targetH * 0.085f);
+            float w = (i % 2 == 1) ? targetW * 0.56f : targetW * 0.76f;
+            g.FillRectangle(&lineBrush, targetW * 0.12f, y, w, targetH * 0.032f);
         }
 
-        // Sheet border
-        Gdiplus::Pen sheetBorder(Gdiplus::Color(255, 200, 200, 205), 1.5f);
-        g.DrawRectangle(&sheetBorder, sheetX, sheetY, sheetW, sheetH);
+        // Outer sheet subtle border
+        Gdiplus::Pen sheetBorder(Gdiplus::Color(255, 210, 210, 215), 1.0f);
+        g.DrawRectangle(&sheetBorder, 0, 0, targetW - 1, targetH - 1);
 
-        // 2. Lock icon in the exact CENTRE on the white canvas (clean & prominent)
-        float lockSize = size * 0.52f;
-        float origLockW = pLockBmp->GetWidth();
-        float origLockH = pLockBmp->GetHeight();
-        float lockScale = (std::min)(lockSize / origLockW, lockSize / origLockH);
+        // 2. Lock icon centered horizontally & vertically on the sheet
+        pLockBmp->SetResolution(96.0f, 96.0f);
+        float maxLockW = targetW * 0.64f;
+        float maxLockH = targetH * 0.54f;
+        float origLockW = (float)pLockBmp->GetWidth();
+        float origLockH = (float)pLockBmp->GetHeight();
+        float lockScale = (std::min)(maxLockW / origLockW, maxLockH / origLockH);
         float drawW = origLockW * lockScale;
         float drawH = origLockH * lockScale;
-        float lockX = (size - drawW) * 0.5f;
-        float lockY = (size - drawH) * 0.5f;
+        float lockX = (targetW - drawW) * 0.5f;
+        float lockY = (targetH - drawH) * 0.5f;
 
-        // Draw centered lock icon directly on the white canvas
-        g.DrawImage(pLockBmp.get(), lockX, lockY, drawW, drawH);
-
-        // 3. Bottom-right: intentionally left clean with NO custom badges
-        // Windows File Explorer overlays the user's default app badge (e.g. Chrome) cleanly here
+        g.DrawImage(
+            pLockBmp.get(),
+            Gdiplus::RectF(lockX, lockY, drawW, drawH),
+            0.0f,
+            0.0f,
+            origLockW,
+            origLockH,
+            Gdiplus::UnitPixel
+        );
     }
 
-    res.hBitmap = GdiplusBitmapToHBitmap(composite.get(), size, size);
+    res.hBitmap = GdiplusBitmapToHBitmap(composite.get(), targetW, targetH);
     return res;
 }
 
 PdfThumbnailResult PdfRenderer::RenderCorruptedPdfIcon(UINT cx) {
     PdfThumbnailResult res;
     res.status = PdfRenderStatus::Corrupted;
-    res.alphaType = WTSAT_ARGB;
+    res.alphaType = WTSAT_RGB;
 
-    int size = (int)cx;
-    if (size < 48) size = 48;
-    if (size > 1024) size = 1024;
-    res.width = size;
-    res.height = size;
+    int targetH = (int)cx;
+    if (targetH < 48) targetH = 48;
+    if (targetH > 1024) targetH = 1024;
+    int targetW = (std::max)(1, (int)(targetH * 0.77f));
+    res.width = targetW;
+    res.height = targetH;
 
-    auto composite = std::make_unique<Gdiplus::Bitmap>(size, size, PixelFormat32bppARGB);
+    auto composite = std::make_unique<Gdiplus::Bitmap>(targetW, targetH, PixelFormat32bppARGB);
     {
         Gdiplus::Graphics g(composite.get());
         g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
         g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-        g.Clear(Gdiplus::Color(0, 0, 0, 0));
 
-        // 1. Draw clean base document sheet
-        float sheetW = size * 0.80f;
-        float sheetH = size * 0.94f;
-        float sheetX = (size - sheetW) * 0.5f;
-        float sheetY = (size - sheetH) * 0.5f;
-
-        Gdiplus::SolidBrush sheetBg(Gdiplus::Color(255, 245, 245, 248));
-        g.FillRectangle(&sheetBg, sheetX, sheetY, sheetW, sheetH);
+        // 1. Full-height, full-width document sheet (no transparent/black margins)
+        g.Clear(Gdiplus::Color(255, 245, 245, 248));
 
         // Distorted/broken horizontal indicator lines
         Gdiplus::SolidBrush lineBrush(Gdiplus::Color(255, 220, 220, 225));
-        for (int i = 0; i < 5; ++i) {
-            float y = sheetY + sheetH * 0.18f + i * (sheetH * 0.08f);
-            float w = (i == 2) ? sheetW * 0.4f : sheetW * 0.68f;
-            g.FillRectangle(&lineBrush, sheetX + sheetW * 0.14f, y, w, sheetH * 0.035f);
+        for (int i = 0; i < 6; ++i) {
+            float y = targetH * 0.16f + i * (targetH * 0.085f);
+            float w = (i == 2) ? targetW * 0.42f : targetW * 0.74f;
+            g.FillRectangle(&lineBrush, targetW * 0.12f, y, w, targetH * 0.032f);
         }
 
-        // Sheet border
-        Gdiplus::Pen sheetBorder(Gdiplus::Color(255, 200, 200, 205), 1.5f);
-        g.DrawRectangle(&sheetBorder, sheetX, sheetY, sheetW, sheetH);
+        // Outer sheet subtle border
+        Gdiplus::Pen sheetBorder(Gdiplus::Color(255, 210, 210, 215), 1.0f);
+        g.DrawRectangle(&sheetBorder, 0, 0, targetW - 1, targetH - 1);
 
-        // 2. Corrupted / Warning badge in the exact CENTRE on the white canvas
-        float badgeSize = size * 0.50f;
-        float badgeX = (size - badgeSize) * 0.5f;
-        float badgeY = (size - badgeSize) * 0.5f;
+        // 2. Corrupted / Warning badge centered horizontally & vertically on the sheet
+        float badgeSize = targetW * 0.56f;
+        float badgeX = (targetW - badgeSize) * 0.5f;
+        float badgeY = (targetH - badgeSize) * 0.5f;
 
         // Acid yellow warning triangle with bold border
         Gdiplus::PointF pts[3];
@@ -235,12 +226,9 @@ PdfThumbnailResult PdfRenderer::RenderCorruptedPdfIcon(UINT cx) {
         float dotX = badgeX + (badgeSize - dotSize) * 0.5f;
         float dotY = stemY + stemH + badgeSize * 0.07f;
         g.FillEllipse(&blackBrush, dotX, dotY, dotSize, dotSize);
-
-        // 3. Bottom-right: intentionally left clean with NO custom badges
-        // Windows File Explorer overlays the user's default app badge (e.g. Chrome) cleanly here
     }
 
-    res.hBitmap = GdiplusBitmapToHBitmap(composite.get(), size, size);
+    res.hBitmap = GdiplusBitmapToHBitmap(composite.get(), targetW, targetH);
     return res;
 }
 

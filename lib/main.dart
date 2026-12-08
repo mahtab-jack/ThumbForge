@@ -11,15 +11,20 @@ void main() async {
     await windowManager.ensureInitialized();
 
     const windowOptions = WindowOptions(
-      size: Size(1320, 840),
-      minimumSize: Size(1020, 680),
+      size: Size(1000, 640),
+      minimumSize: Size(1000, 640),
+      maximumSize: Size(1000, 640),
       center: true,
       backgroundColor: Colors.transparent,
       skipTaskbar: false,
       titleBarStyle: TitleBarStyle.hidden,
+      title: 'ThumbForge',
     );
 
     await windowManager.waitUntilReadyToShow(windowOptions, () async {
+      await windowManager.setMaximizable(false);
+      await windowManager.setResizable(false);
+      await windowManager.setTitle('ThumbForge');
       await windowManager.show();
       await windowManager.focus();
     });
@@ -33,18 +38,13 @@ class ThumbForgeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: appThemeModeNotifier,
-      builder: (context, currentMode, _) {
-        return MaterialApp(
-          title: 'THUMBFORGE // WINDOWS SHELL THUMBNAIL MANAGER',
-          debugShowCheckedModeBanner: false,
-          theme: KineticTheme.lightTheme,
-          darkTheme: KineticTheme.darkTheme,
-          themeMode: currentMode,
-          home: const HomeScreen(),
-        );
-      },
+    return MaterialApp(
+      title: 'ThumbForge',
+      debugShowCheckedModeBanner: false,
+      theme: KineticTheme.darkTheme,
+      darkTheme: KineticTheme.darkTheme,
+      themeMode: ThemeMode.dark,
+      home: const HomeScreen(),
     );
   }
 }

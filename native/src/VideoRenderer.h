@@ -31,8 +31,15 @@ public:
     // Locate FFmpeg binary
     static std::wstring GetFFmpegPath();
 
+    // Locate FFprobe binary
+    static std::wstring GetFFprobePath(const std::wstring& ffmpegPath);
+
+    // Query video duration in seconds (returns 0.0 on failure)
+    static double GetVideoDuration(const std::wstring& filePath, const std::wstring& ffmpegPath);
+
 private:
     static bool ExtractFrameBmp(const std::wstring& ffmpegPath, const std::wstring& filePath, const std::string& timecode, std::vector<BYTE>& outBmpData);
+    static bool RunProcessAndReadOutput(const std::wstring& cmdLine, bool captureStderr, std::string& outText, DWORD timeoutMs = 4000);
     static void DrawSubtlePlayButton(Gdiplus::Graphics& g, float width, float height);
     static HBITMAP GdiplusBitmapToHBitmap(Gdiplus::Bitmap* pBmp, int width, int height);
 };

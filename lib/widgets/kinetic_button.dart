@@ -49,13 +49,13 @@ class _KineticButtonState extends State<KineticButton> {
           fg = palette.accentForeground.withValues(alpha: 0.5);
           border = Border.all(color: Colors.transparent, width: 2);
         } else if (_isHovered) {
-          bg = const Color(0xFFEFF115); // Vibrant hover acid yellow
+          bg = palette.isDark ? const Color(0xFF936BFF) : const Color(0xFF7D52F0);
           fg = palette.accentForeground;
-          border = Border.all(color: palette.foreground, width: 2);
+          border = Border.all(color: Colors.white.withValues(alpha: 0.45), width: 1.5);
         } else {
           bg = palette.accent;
           fg = palette.accentForeground;
-          border = Border.all(color: palette.accent, width: 2);
+          border = Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1.5);
         }
         break;
 
@@ -63,15 +63,19 @@ class _KineticButtonState extends State<KineticButton> {
         if (!enabled) {
           bg = Colors.transparent;
           fg = palette.mutedForeground.withValues(alpha: 0.4);
-          border = Border.all(color: palette.border.withValues(alpha: 0.4), width: 2);
+          border = Border.all(color: palette.border.withValues(alpha: 0.4), width: 1.5);
         } else if (_isHovered) {
-          bg = palette.foreground;
-          fg = palette.background;
-          border = Border.all(color: palette.foreground, width: 2);
-        } else {
-          bg = Colors.transparent;
+          bg = palette.isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : Colors.white.withValues(alpha: 0.9);
           fg = palette.foreground;
-          border = Border.all(color: palette.border, width: 2);
+          border = Border.all(color: palette.borderLight, width: 1.5);
+        } else {
+          bg = palette.isDark
+              ? Colors.white.withValues(alpha: 0.05)
+              : Colors.white.withValues(alpha: 0.65);
+          fg = palette.foreground;
+          border = Border.all(color: palette.border, width: 1.5);
         }
         break;
 
@@ -79,15 +83,15 @@ class _KineticButtonState extends State<KineticButton> {
         if (!enabled) {
           bg = Colors.transparent;
           fg = palette.mutedForeground.withValues(alpha: 0.4);
-          border = Border.all(color: palette.border.withValues(alpha: 0.4), width: 2);
+          border = Border.all(color: palette.border.withValues(alpha: 0.4), width: 1.5);
         } else if (_isHovered) {
           bg = KineticColors.error;
           fg = Colors.white;
-          border = Border.all(color: KineticColors.error, width: 2);
+          border = Border.all(color: KineticColors.error, width: 1.5);
         } else {
           bg = Colors.transparent;
           fg = palette.foreground;
-          border = Border.all(color: palette.border, width: 2);
+          border = Border.all(color: palette.border, width: 1.5);
         }
         break;
     }

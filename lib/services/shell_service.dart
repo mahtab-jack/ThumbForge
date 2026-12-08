@@ -22,6 +22,9 @@ class ShellStatus {
   final bool isEpubEnabled;
   final int epubExtensionsEnabledCount;
   final int totalEpubExtensionsCount;
+  final bool isImageEnabled;
+  final int imageExtensionsEnabledCount;
+  final int totalImageExtensionsCount;
   final String ffmpegPath;
 
   ShellStatus({
@@ -44,6 +47,9 @@ class ShellStatus {
     this.isEpubEnabled = false,
     this.epubExtensionsEnabledCount = 0,
     this.totalEpubExtensionsCount = 1,
+    this.isImageEnabled = false,
+    this.imageExtensionsEnabledCount = 0,
+    this.totalImageExtensionsCount = 2,
     required this.ffmpegPath,
   });
 
@@ -93,6 +99,9 @@ class ShellStatus {
       isEpubEnabled: json['isEpubEnabled'] == true,
       epubExtensionsEnabledCount: json['epubExtensionsEnabledCount'] ?? 0,
       totalEpubExtensionsCount: json['totalEpubExtensionsCount'] ?? 1,
+      isImageEnabled: json['isImageEnabled'] == true,
+      imageExtensionsEnabledCount: json['imageExtensionsEnabledCount'] ?? 0,
+      totalImageExtensionsCount: json['totalImageExtensionsCount'] ?? 2,
       ffmpegPath: json['ffmpegPath'] ?? r'C:\ffmpeg\bin\ffmpeg.exe',
     );
   }
@@ -208,6 +217,7 @@ class ShellService {
     bool enableCode = true,
     bool enableHtml = true,
     bool enableEpub = true,
+    bool enableImage = true,
   }) async {
     final cli = getCliPath();
     final dll = getDllPath();
@@ -221,6 +231,7 @@ class ShellService {
       '--code=${enableCode ? 1 : 0}',
       '--html=${enableHtml ? 1 : 0}',
       '--epub=${enableEpub ? 1 : 0}',
+      '--image=${enableImage ? 1 : 0}',
       '--dll=$dll',
     ];
 

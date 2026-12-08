@@ -50,6 +50,11 @@ inline const CLSID CLSID_ThumbForgeEpubThumbnailProvider =
     { 0x5a18e5b4, 0x1174, 0x4f0f, { 0x8e, 0x1b, 0x93, 0x3d, 0x5a, 0x1c, 0xb0, 0x98 } };
 inline const wchar_t* kEpubClsidString = L"{5A18E5B4-1174-4F0F-8E1B-933D5A1CB098}";
 
+// HEIC / Image Provider CLSID: {5A18E5B4-1174-4F0F-8E1B-933D5A1CB09A}
+inline const CLSID CLSID_ThumbForgeImageThumbnailProvider = 
+    { 0x5a18e5b4, 0x1174, 0x4f0f, { 0x8e, 0x1b, 0x93, 0x3d, 0x5a, 0x1c, 0xb0, 0x9a } };
+inline const wchar_t* kImageClsidString = L"{5A18E5B4-1174-4F0F-8E1B-933D5A1CB09A}";
+
 // Legacy / alias definitions
 inline const CLSID CLSID_ThumbForgeThumbnailProvider = CLSID_ThumbForgePdfThumbnailProvider;
 inline const wchar_t* kClsidString = kPdfClsidString;
@@ -71,9 +76,17 @@ inline const std::vector<std::wstring> kSupportedApkExtensions = {
     L".apk"
 };
 
-// Supported Code / Markup extensions
+// Supported Code / Markup extensions (all coding/config/text except HTML)
 inline const std::vector<std::wstring> kSupportedCodeExtensions = {
-    L".json", L".md", L".markdown", L".js", L".mjs", L".css"
+    L".json", L".md", L".markdown", L".js", L".mjs", L".cjs",
+    L".ts", L".tsx", L".jsx", L".css", L".scss", L".sass", L".less",
+    L".py", L".pyw", L".java", L".kt", L".kts", L".dart",
+    L".c", L".cpp", L".cc", L".cxx", L".h", L".hpp", L".cs",
+    L".go", L".rs", L".php", L".rb", L".swift", L".sql",
+    L".yaml", L".yml", L".xml", L".toml", L".ini", L".cfg", L".conf", L".env",
+    L".sh", L".bash", L".zsh", L".bat", L".cmd", L".ps1",
+    L".txt", L".log", L".csv", L".r", L".lua", L".pl",
+    L".vue", L".svelte", L".astro"
 };
 
 // Supported HTML extensions
@@ -84,6 +97,11 @@ inline const std::vector<std::wstring> kSupportedHtmlExtensions = {
 // Supported EPUB extensions
 inline const std::vector<std::wstring> kSupportedEpubExtensions = {
     L".epub"
+};
+
+// Supported HEIC / Image extensions
+inline const std::vector<std::wstring> kSupportedImageExtensions = {
+    L".heic", L".heif"
 };
 
 // GDI+ RAII helper
