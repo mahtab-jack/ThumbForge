@@ -51,6 +51,10 @@ app.*.map.json
 native/build*/
 AndroidManifest.xml
 test_output/
+windows/runner/*.exe
+windows/runner/*.dll
+*.tgz
+*.orig
 
 # Secrets & sensitive files
 .env
